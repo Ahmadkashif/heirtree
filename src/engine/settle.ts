@@ -1,0 +1,111 @@
+/** Follows one piece of land through every death and deed, in the order they happened. */
+import { day, exact, iso, long, middle, range } from "./dates.ts";
+import { add, cmp, type Frac, mul, one, read, same, show, sub, sum, zero } from "./fraction.ts";
+import { descend, scale } from "./descend.ts";
+import { type Dates, dayOf, Kin, Stuck } from "./kin.ts";
+import { spanOf, states, versionFor, versions } from "./rules.ts";
+import type { Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
+
+/** `law: "today"` uses the newest rule for every death. That is wrong, and is here to measure how wrong. */
+export function settle(given: File, { dates, without, law }: { dates?: Dates; without?: Fact; law?: "today" } = {}): Settled {
+  const file: File = without ? { ...given, marriages: given.marriages.filter((m) => `marriage:${m.id}` !== without), births: given.births.filter((b) => `birth:${b.id}` !== without) } : given;
+  const people = new Map(file.people.map((p) => [p.id, p])), name = (id: Id) => people.get(id)?.name ?? "someone";
+  const holds = new Map<Id, Frac>(), fromParent = new Set<Id>(), used = new Set<Fact>(), notes: Note[] = [], open: Open[] = [], life: LifeEstate[] = [], steps: Step[] = [], trouble: string[] = [];
+  const give = (id: Id, f: Frac) => holds.set(id, add(holds.get(id) ?? zero, f));
+  const owners = file.owners.filter((o) => people.has(o.person) && read(o.share));
+  for (const o of owners) give(o.person, read(o.share)!);
+  const start = sum([...holds.values()]);
+  if (cmp(start, one) > 0) trouble.push(`The record owners' shares add up to ${show(start)}. They can't come to more than the whole.`);
+  const joint = new Set(file.held === "survivorship" && owners.length > 1 ? owners.map((o) => o.person) : []);
+
+  const events = [
+    ...file.deeds.map((d) => ({ at: exact(d.date) ? day(d.date) : middle(d.date), deed: d, dead: null, order: 0 })),
+    ...file.people.filter((p) => p.life === "dead" && p.died).map((p) => ({ at: dayOf(p, dates)!, deed: null, dead: p, order: 1 })),
+  ].sort((a, b) => a.at - b.at || a.order - b.order);
+
+  for (const e of events) {
+    if (e.deed) {
+      const d = e.deed, had = holds.get(d.from) ?? zero, part = d.part === "all" ? one : read(d.part);
+      if (!part || cmp(had, zero) === 0 || !people.has(d.to)) { notes.push({ kind: "deed", about: d.id, text: `${name(d.from)} signed a deed dated ${long(d.date)}, but held no share on that day.`, get: "Check the date of the deed, and whether an earlier death or deed is missing." }); continue; }
+      const moved = mul(had, part);
+      holds.set(d.from, sub(had, moved)); give(d.to, moved); used.add(`deed:${d.id}`);
+      steps.push({ kind: "deed", person: d.from, date: d.date, day: e.at, held: moved, takers: [{ person: d.to, share: moved, as: "buyer", path: [`deed:${d.id}`] }], life: null, rule: null, words: [`${name(d.from)} deeded ${d.part === "all" ? "the whole share" : `${d.part} of the share`} to ${name(d.to)}.`], cites: [] });
+      continue;
+    }
+    const p = e.dead!, held = holds.get(p.id) ?? zero;
+    for (let i = life.length - 1; i >= 0; i--) if (life[i].holder === p.id) { used.add(`death:${p.id}`); life.splice(i, 1); }
+    if (cmp(held, zero) === 0) continue;
+    used.add(`death:${p.id}`); holds.delete(p.id);
+    const stop = (why: string, need: string) => { open.push({ person: p.id, share: held, why, need }); steps.push({ kind: "death", person: p.id, date: p.died, day: e.at, held, takers: [], life: null, rule: null, words: [why], cites: [] }); };
+
+    const left = [...joint].filter((id) => id !== p.id && holds.has(id));
+    if (joint.delete(p.id) && left.length) {
+      const twin = left.find((id) => { const q = people.get(id)!; return q.life === "dead" && (!q.died || dayOf(q, dates) === e.at); });
+      if (twin) { stop(`${p.name} and ${name(twin)} held the land with right of survivorship, and we can't tell who died first.`, `Add fuller dates for ${p.name} and ${name(twin)}.`); continue; }
+      const each = mul(held, { n: 1n, d: BigInt(left.length) });
+      for (const id of left) give(id, each);
+      steps.push({ kind: "survivor", person: p.id, date: p.died, day: e.at, held, takers: left.map((id) => ({ person: id, share: each, as: "surviving owner", path: [] })), life: null, rule: null, words: ["The deed gave a right of survivorship, so the share passed to the owner still alive, not to heirs."], cites: [] });
+      continue;
+    }
+    const ruling = file.rulings.find((r) => r.death === p.id);
+    if (ruling) {
+      const takers = ruling.shares.flatMap((s) => { const f = read(s.share); return f && people.has(s.person) ? [{ person: s.person, share: mul(held, f), as: "by decision", path: [] }] : []; });
+      if (!same(sum(takers.map((t) => t.share)), held)) { stop(`The shares ${ruling.by || "someone"} recorded for ${p.name}'s death don't add up to the whole.`, "Correct the recorded shares."); continue; }
+      for (const t of takers) { give(t.person, t.share); fromParent.delete(t.person); }
+      steps.push({ kind: "death", person: p.id, date: p.died, day: e.at, held, takers, life: null, rule: null, words: [`Decided by ${ruling.by}: ${ruling.reason}`], cites: [], ruling });
+      continue;
+    }
+    if (p.will === "will") { stop(`${p.name} left a will, so the rules for people without one don't apply.`, `Read the will and record who takes ${p.name}'s share.`); continue; }
+    used.add(`will:${p.id}`);
+    const version = law ? versions.findLast((v) => v.state === file.state) : versionFor(file.state, e.at), s = states[file.state];
+    if (!version) { stop(`${p.name} died before ${long(s.first)}. We have not read ${s.name}'s law for that date.`, `Record an attorney's answer for ${p.name}.`); continue; }
+    if (file.state === "VA" && iso(e.at) < "1970-07-01" && fromParent.has(p.id) && p.born && e.at < middle(p.born) + 21 * 365.25) { stop(`${p.name} died under 21, holding land that came from a parent. Virginia had a special rule for that until June 30, 1970.`, `Record an attorney's answer for ${p.name}.`); continue; }
+    const kin = new Kin(file, p, e.at, version, people, dates);
+    try {
+      const out = descend(kin), takers = scale(out.takers, held);
+      for (const t of takers) { give(t.person, t.share); if (t.as === "child") fromParent.add(t.person); }
+      const burden = out.life ? { holder: out.life.holder, from: p.id, share: mul(out.life.part, held), over: takers.map((t) => t.person) } : null;
+      if (burden) { life.push(burden); used.add(`marriage:${kin.spouse()!.marriage.id}`); }
+      for (const t of takers) for (const f of t.path) used.add(f);
+      for (const f of kin.used) used.add(f);
+      steps.push({ kind: "death", person: p.id, date: p.died, day: e.at, held, takers, life: burden, rule: version.id, words: [`${version.name}, ${spanOf(version)}.`, ...out.words], cites: version.cites });
+    } catch (err) {
+      if (!(err instanceof Stuck)) throw err;
+      for (const f of kin.used) used.add(f);
+      stop(err.message, err.need);
+    }
+    for (const n of kin.notes) if (!notes.some((x) => x.kind === n.kind && x.about === n.about && x.text === n.text)) notes.push(n);
+  }
+
+  const last: { person: Id; share: Frac }[] = [], today = day(new Date().toISOString().slice(0, 10)), told = new Set<string>();
+  for (const [id, share] of holds) {
+    if (cmp(share, zero) === 0) continue;
+    const p = people.get(id)!;
+    if (p.life === "dead") open.push({ person: id, share, why: `${p.name} has died, but we don't know when.`, need: `Add the date ${p.name} died. A year is enough to start.` });
+    else {
+      last.push({ person: id, share });
+      if (p.life === "unknown") notes.push({ kind: "alive", about: id, text: `Nobody has said whether ${p.name} is alive. We count them as living.`, get: `Ask the family, or look for a death record for ${p.name}.` });
+      if (p.born && range(p.born).hi > today - 18 * 365.25) notes.push({ kind: "minor", about: id, text: `${p.name} may be under 18. A child can't sign a deed.`, get: "Ask the court about a guardian or conservator before closing." });
+    }
+  }
+  last.sort((a, b) => cmp(b.share, a.share) || (name(a.person) < name(b.person) ? -1 : 1));
+  return { owners: last, open, life, steps, used: [...used], notes: notes.filter((n) => { const k = `${n.kind}:${n.about}`; return !told.has(k) && !!told.add(k); }), trouble };
+}
+/** Everyone's share after the last step, with stopped shares under the person whose death stopped them. */
+export const totals = (s: Settled) => new Map<string, Frac>([...s.owners.map((o) => [o.person, o.share] as const), ...s.open.map((o) => [`open:${o.person}`, o.share] as const)]);
+/** How much of the land changes hands between two answers. */
+export function moved(a: Settled, b: Settled): Frac {
+  const x = totals(a), y = totals(b);
+  let up = zero;
+  for (const k of new Set([...x.keys(), ...y.keys()])) { const d = sub(x.get(k) ?? zero, y.get(k) ?? zero); if (cmp(d, zero) > 0) up = add(up, d); }
+  return up;
+}
+/** Deaths known only by month or year where the exact day would change somebody's share. */
+export function dateMatters(file: File, base: Settled): { person: Id; share: Frac }[] {
+  const out: { person: Id; share: Frac }[] = [];
+  for (const p of file.people) if (p.life === "dead" && p.died && !exact(p.died)) {
+    const r = range(p.died), swings = [r.lo, r.hi].map((d) => moved(base, settle(file, { dates: new Map([[p.id, d]]) }))), most = cmp(swings[0], swings[1]) > 0 ? swings[0] : swings[1];
+    if (cmp(most, zero) > 0) out.push({ person: p.id, share: most });
+  }
+  return out;
+}
