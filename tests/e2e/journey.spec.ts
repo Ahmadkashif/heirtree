@@ -292,6 +292,23 @@ test("wrong password says so", async ({ page }) => {
   await expect(page.getByRole("alert").filter({ hasText: "Invalid email or password" })).toBeVisible();
 });
 
+test("an owner removes a wrong scan for good after it was taken off", async ({ page }) => {
+  await signUp(page);
+  await page.evaluate(async () => {
+    const ask = async (path: string, method: string, body: unknown) => { const res = await fetch(path, body instanceof FormData ? { method, body } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); if (!res.ok) throw new Error(`${path} ${res.status}`); return res.json(); };
+    const form = new FormData(); form.set("file", new File(["%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"], "wrong-person.pdf", { type: "application/pdf" }));
+    const { file: { id: file } } = await ask("/api/files", "POST", form), { title: r } = await ask("/api/titles", "POST", { name: "Lot 9", state: "SC", owner: "Ezra Pell", died: "1961" }), url = `/api/titles/${r.id}`;
+    const { title: held } = await ask(url, "PUT", { version: r.version, doc: { ...r.doc, papers: [{ id: "p", name: "Death certificate", facts: ["death:owner"], file }] } });
+    await ask(url, "PUT", { version: held.version, doc: { ...held.doc, papers: [] } });
+  });
+  await page.goto("/app/files"); await checkPage(page);
+  await page.getByRole("button", { name: "Remove for good" }).click();
+  await expect(page.getByText("Undo won't bring it back.")).toBeVisible(); await checkPage(page);
+  await page.getByRole("button", { name: "Yes, remove for good" }).click();
+  await expect(page.getByText("No papers yet.")).toBeVisible();
+  await page.goto("/app/history"); await expect(page.getByText("removed for good a scan")).toBeVisible();
+});
+
 test("every page is accessible and fits the screen", async ({ page }) => {
   test.setTimeout(120_000);
   for (const path of ["/", "/how-it-works", "/rules", "/rules/south-carolina", "/rules/virginia", "/pricing", "/method", "/help", "/contact", "/privacy", "/terms", "/sign-up", "/sign-in", "/forgot", "/reset", "/rules/georgia", "/no-such-page"]) { await page.goto(path); await checkPage(page); }

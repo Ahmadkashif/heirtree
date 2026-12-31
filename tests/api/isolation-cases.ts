@@ -11,6 +11,7 @@ const doc = readDoc({ name: "Stolen", state: "SC" });
  */
 export const cases: Record<string, { make: (p: Person) => Promise<string>; change?: unknown }> = {
   "/api/files/[id]": { make: async (p) => `/api/files/${(await p.ok("POST", "/api/files", upload("secret.pdf", pdf))).file.id}` },
+  "/api/files/[id]/for-good": { make: async (p) => `/api/files/${(await p.ok("POST", "/api/files", upload("secret.pdf", pdf))).file.id}/for-good` },
   "/api/titles/[id]": { make: title, change: { version: 1, doc, closed: true } },
   "/api/titles/[id]/changes": { make: async (p) => `${await title(p)}/changes` },
   "/api/titles/[id]/print": { make: async (p) => `${await title(p)}/print`, change: { what: "shares" } },
