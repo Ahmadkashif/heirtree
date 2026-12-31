@@ -1,0 +1,300 @@
+import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { words } from "../pdf-text";
+import { checkPage, lastMail, linkIn, newEmail, openMenu, password, signIn, signUp } from "./helpers";
+
+// Each run has its own address, so the sign-up limit does not stop the tests.
+test.beforeEach(async ({ context }, info) => {
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": `10.1.${info.workerIndex}.${info.parallelIndex + info.testId.charCodeAt(0) + info.testId.charCodeAt(5)}` });
+});
+const saved = (page: Page) => expect(page.getByText("Saved", { exact: true })).toBeVisible();
+const tab = async (page: Page, name: string) => { await page.getByRole("tab", { name }).click(); await expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true"); };
+const head = (page: Page, text: string) => expect(page.getByRole("heading", { level: 1, name: text })).toBeVisible();
+async function addFile(page: Page, name: string, state: string, owner: string, died = "") {
+  await page.goto("/app/new");
+  await page.getByLabel("Name of the land").fill(name);
+  await page.getByLabel("State where the land is").selectOption(state);
+  await page.getByLabel("Owner on the last deed").fill(owner);
+  await page.getByLabel("When they died").fill(died);
+  await page.getByRole("button", { name: "Start the family tree" }).click();
+  await expect(page.getByRole("tab", { name: "Family", exact: true })).toBeVisible();
+}
+/** Adds someone from the open panel of another person. */
+async function add(page: Page, what: string, name: string) {
+  await page.getByRole("button", { name: what }).click();
+  const form = page.getByRole("form", { name: what });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Add" }).click();
+  if (await form.isVisible()) await form.getByRole("button", { name: "Done" }).click();
+}
+const open = async (page: Page, name: string) => { await page.locator(".tree").getByRole("button", { name: new RegExp(`^${name}`) }).click(); await expect(page.getByRole("heading", { level: 2, name })).toBeVisible(); };
+const fill = async (page: Page, label: string, value: string) => { const box = page.getByLabel(label, { exact: true }); await box.fill(value); await box.blur(); };
+const print = async (page: Page, name: string) => {
+  const got = page.waitForEvent("download");
+  await page.getByRole("button", { name: `Download ${name}` }).click();
+  const file = await got; return { name: file.suggestedFilename(), data: readFileSync(await file.path()) };
+};
+
+test("a stranger signs up, draws a family, proves a link, prints the affidavit and comes back to it", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+
+  const email = await signUp(page, "June", "Larkfield Title");
+  await expect(page.getByRole("heading", { name: "No files yet" })).toBeVisible();
+  await addFile(page, "Lot 8, Creek Road", "SC", "Amos Reed", "5/4/1979");
+  await head(page, "Lot 8: not worked out yet");
+  await open(page, "Amos Reed");
+  await page.getByLabel("Will", { exact: true }).selectOption({ label: "No will found" });
+  await page.getByLabel("Sex on record").selectOption({ label: "Man" });
+  await add(page, "Add a husband or wife", "Cora Reed");
+  await add(page, "Add a child", "Dale Reed");
+  await add(page, "Add a child", "Esther Reed");
+  await head(page, "Lot 8: 3 heirs");
+  await saved(page);
+  await checkPage(page);
+
+  // Esther died later and left a son, whose parents never married.
+  await open(page, "Esther Reed");
+  await page.getByLabel("Living?").selectOption({ label: "Has died" });
+  await fill(page, "Died", "not a date");
+  await expect(page.getByText("Try 1974, March 1974 or 3/12/1974")).toBeVisible();
+  await fill(page, "Died", "June 9, 2004");
+  await add(page, "Add a child", "Floyd Reed");
+  await expect(page.locator(".tree").getByRole("button", { name: /^Floyd Reed/ })).toContainText("1/3");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".tree").getByRole("button", { name: /^Floyd Reed/ })).toHaveCount(0);
+  await add(page, "Add a child", "Floyd Reed");
+  await saved(page);
+
+  await tab(page, "Proof");
+  const line = page.locator(".fact", { hasText: "Amos Reed died on May 4, 1979" });
+  await line.getByRole("button", { name: /^Add the paper/ }).click();
+  await line.getByLabel("Name of the paper").fill("Death certificate, Amos Reed");
+  await line.getByLabel("Scan, if you have one").setInputFiles({ name: "amos.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64") });
+  await line.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Backs 1 fact. Scan attached")).toBeVisible();
+  const will = page.locator(".fact", { hasText: "Amos Reed left no will" });
+  await will.getByRole("button", { name: /^Accept without a paper/ }).click();
+  await will.getByLabel("Your name").fill("June");
+  await will.getByLabel("What you relied on").fill("Searched the index");
+  await will.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("2 facts settled")).toBeVisible();
+  await saved(page);
+  await checkPage(page);
+
+  await tab(page, "Shares");
+  await expect(page.getByRole("row", { name: /Dale Reed 1\/3/ })).toBeVisible();
+  await checkPage(page);
+
+  // Dale sells half of his share to a neighbor.
+  await tab(page, "Land and deeds");
+  await page.getByRole("button", { name: "Add a deed" }).click();
+  await page.getByLabel("From", { exact: true }).selectOption({ label: "Dale Reed" });
+  await page.getByLabel("To", { exact: true }).selectOption({ label: "Someone new" });
+  await page.getByLabel("Name of the buyer").fill("Gale Hart");
+  await page.getByLabel("Date of the deed").fill("5/20/1992");
+  await page.getByLabel("How much of the share").fill("1/2");
+  await page.getByRole("button", { name: "Save deed" }).click();
+  await expect(page.getByText("Dale Reed to Gale Hart, May 20, 1992, moved 1/6")).toBeVisible();
+  await checkPage(page);
+
+  await tab(page, "Print");
+  await fill(page, "Name", "Hattie Doe");
+  await checkPage(page);
+  const paper = await print(page, "Affidavit of heirship, draft"), text = await words(paper.data);
+  expect(paper.name).toBe("Lot 8 affidavit draft.pdf");
+  for (const s of ["Hattie Doe", "Amos Reed", "Cora Reed", "Floyd Reed", "Gale Hart", "1/6", "Draft for attorney review", "[no paper yet]"]) expect(text).toContain(s);
+  expect((await print(page, "Spreadsheet of shares")).data.toString()).toContain('"Gale Hart","1/6","16.67%"');
+
+  // The family's private page.
+  await tab(page, "Ask the family");
+  await page.getByRole("button", { name: "Make a link" }).click();
+  const url = await page.locator("[data-part=share] code").innerText();
+  await tab(page, "Proof"); await tab(page, "Ask the family");
+  await expect(page.locator("[data-part=share] code")).toHaveText(url);
+  const other = await browser.newContext({ viewport: page.viewportSize()! }), visitor = await other.newPage();
+  const res = await visitor.goto(url);
+  expect(res!.headers()["x-robots-tag"]).toContain("noindex");
+  await head(visitor, "Can you help us find these papers?");
+  await expect(visitor.getByRole("heading", { name: "Esther Reed died on June 9, 2004" })).toBeVisible();
+  expect(await visitor.locator("main").innerText()).not.toMatch(/\d+\/\d+|amos\.png|Searched the index/);
+  await checkPage(visitor);
+  await visitor.getByLabel("Your message").fill("I have the funeral program.");
+  await visitor.getByRole("button", { name: "Send to the office" }).click();
+  await expect(visitor.getByText("Sent. They will see it")).toBeVisible();
+  await page.goto("/app");
+  await page.getByRole("link", { name: "1 new message" }).click();
+  await expect(page.getByText("I have the funeral program.")).toBeVisible();
+  await page.getByRole("button", { name: "Mark as read" }).click();
+  await expect(page.getByRole("button", { name: "Mark as read" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Switch off" }).click();
+  await expect(page.getByRole("button", { name: "Make a link" })).toBeVisible();
+  expect((await visitor.goto(url))!.status()).toBe(404);
+  await other.close();
+
+  // Out and in again: it is all still there.
+  await openMenu(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/");
+  await signIn(page, email);
+  await page.getByRole("link", { name: "Lot 8, Creek Road" }).click();
+  await head(page, "Lot 8: 4 heirs");
+  await tab(page, "Changes");
+  await expect(page.locator(".column .changes > li")).not.toHaveCount(0);
+  await expect(page.locator(".column .changes > li").first()).toContainText("June, ");
+  expect(errors).toEqual([]);
+});
+
+test("a family comes in from a family tree file and from a typed list", async ({ page }) => {
+  await signUp(page, "Bringer");
+  await addFile(page, "Lot 2, Hill Road", "VA", "Ada Moss", "2001");
+  await page.getByRole("button", { name: "Bring in a family" }).click();
+  await page.getByLabel("GEDCOM or text file").setInputFiles({ name: "moss.ged", mimeType: "text/plain", buffer: Buffer.from("0 HEAD\n0 @I1@ INDI\n1 NAME Ada /Moss/\n1 DEAT\n2 DATE 3 MAR 2001\n0 @I2@ INDI\n1 NAME Ben /Moss/\n0 @I3@ INDI\n1 NAME Cal /Moss/\n1 BIRT\n2 DATE sometime\n0 @F1@ FAM\n1 WIFE @I1@\n1 CHIL @I2@\n1 CHIL @I3@\n0 TRLR\n") });
+  await expect(page.getByText("3 people, 0 marriages and 2 children read.")).toBeVisible();
+  await expect(page.getByText('Cal Moss: the date "sometime"')).toBeVisible();
+  await checkPage(page);
+  await page.getByLabel("Who in the list is Ada Moss?").selectOption({ label: "Ada Moss" });
+  await page.getByRole("button", { name: "Add to this file" }).click();
+  await head(page, "Lot 2: 2 heirs");
+  await page.getByRole("button", { name: "Bring in a family" }).click();
+  await page.getByLabel("The list").fill("Ada Moss\n  Dot Moss, living");
+  await page.getByLabel("Who in the list is Ada Moss?").selectOption({ label: "Ada Moss" });
+  await page.getByRole("button", { name: "Add to this file" }).click();
+  await head(page, "Lot 2: 3 heirs");
+  await saved(page);
+});
+
+test("a will stops a share until a named person decides", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open the sample file" }).first().click();
+  await page.waitForURL("**/app");
+  await page.getByRole("link", { name: "Tract B, Sample Hollow Farm" }).click();
+  await expect(page.getByText("1/3 of the land is not settled")).toBeVisible();
+  await open(page, "Bryce Rudd");
+  await expect(page.getByText("1/3 stops here.")).toBeVisible();
+  await page.getByRole("button", { name: "Record a will or an attorney's answer" }).click();
+  await page.getByRole("button", { name: "Use this answer" }).click();
+  await expect(page.getByText("Fill in who takes, who decided and why.")).toBeVisible();
+  await page.getByLabel("Person 1", { exact: true }).selectOption({ label: "Celia Rudd" });
+  await fill(page, "Part for person 1", "all");
+  await page.getByLabel("Who decided").fill("L. Sample");
+  await page.getByLabel("Why, with the will book").fill("Will Book 000, page 00");
+  await checkPage(page);
+  await page.getByRole("button", { name: "Use this answer" }).click();
+  await expect(page.locator(".tree").getByRole("button", { name: /^Celia Rudd/ })).toContainText("2/3");
+  await expect(page.getByText("is not settled")).toHaveCount(0);
+  await tab(page, "Print");
+  expect(await words((await print(page, "Facts for Virginia's real estate affidavit")).data)).toContain("Clement Rudd");
+});
+
+test("invite a colleague, reset a password, export and delete", async ({ page, browser }) => {
+  const email = await signUp(page, "Owner", "Corner Home");
+  await addFile(page, "Tract 9, Bell Road", "VA", "Ida Bell", "1999");
+  const guest = newEmail("guest");
+  await page.goto("/app/settings");
+  await page.getByLabel("Email of the person to invite").fill(guest);
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(page.getByText(guest)).toBeVisible();
+  const other = await browser.newContext(), theirs = await other.newPage();
+  await theirs.goto(linkIn(lastMail(guest)));
+  await expect(theirs.getByRole("heading", { name: "Join Corner Home" })).toBeVisible();
+  await checkPage(theirs);
+  await theirs.getByLabel("Your name").fill("Guest");
+  await theirs.getByLabel("Password").fill(password);
+  await theirs.getByRole("button", { name: "Create account and join" }).click();
+  await expect(theirs.getByRole("link", { name: "Tract 9, Bell Road" })).toBeVisible();
+  await theirs.goto("/app/settings");
+  await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0);
+  await other.close();
+
+  await openMenu(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/");
+  await page.goto("/forgot");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send me a link" }).click();
+  await expect(page.getByText("a link is on its way")).toBeVisible();
+  await page.goto(linkIn(lastMail(email)));
+  await page.getByLabel("New password").fill("a brand new password");
+  await page.getByRole("button", { name: "Save new password" }).click();
+  await page.waitForURL("**/sign-in?reset=1");
+  await signIn(page, email, "a brand new password");
+  await expect(page.getByRole("link", { name: "Tract 9, Bell Road" })).toBeVisible();
+
+  await page.goto("/app/history");
+  await expect(page.getByText("Owner added Tract 9, Bell Road")).toBeVisible();
+  await page.goto("/app/settings");
+  const zip = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download everything" }).click();
+  expect((await zip).suggestedFilename()).toMatch(/\.zip$/);
+  await page.getByRole("button", { name: "Delete workspace" }).click();
+  await page.getByRole("button", { name: "Yes, delete workspace" }).click();
+  await page.waitForURL("**/welcome");
+});
+
+test("the sample needs no account, and every screen of it is accessible", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open the sample file" }).first().click();
+  await page.waitForURL("**/app");
+  await expect(page.getByText("These families and land are made up")).toBeVisible();
+  await checkPage(page);
+  await page.getByRole("link", { name: "Lot 14, Sample Mill Road" }).click();
+  await head(page, "Lot 14: 23 heirs");
+  await expect(page.getByText("2 things still to prove or check").first()).toBeVisible();
+  await open(page, "Marie J. Pell");
+  await expect(page.locator(".holds")).toContainText("1/36");
+  await checkPage(page);
+  for (const t of ["Shares", "Proof", "Land and deeds", "Print", "Ask the family", "Changes"]) { await tab(page, t); await checkPage(page); }
+});
+
+test("a file can be worked by keyboard alone", async ({ page }) => {
+  await signUp(page, "Keys");
+  await addFile(page, "Lot 5", "SC", "Kay Lane", "1995");
+  await page.getByRole("tab", { name: "Family", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Shares" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.locator(".tree").getByRole("button", { name: /^Kay Lane/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 2, name: "Kay Lane" })).toBeFocused();
+  await page.getByRole("button", { name: "Add a child" }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Lee Lane");
+  await page.keyboard.press("Enter");
+  await head(page, "Lot 5: 1 heir");
+  await page.getByRole("button", { name: "Close", exact: true }).first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".tree").getByRole("button", { name: /^Kay Lane/ })).toBeFocused();
+});
+
+test("the lot on the home page is worked out live", async ({ page }) => {
+  await page.goto("/");
+  const say = page.locator(".moved output");
+  await expect(say).toContainText("Opal Pell holds 1/12");
+  await page.getByRole("slider", { name: /Samuel Pell/ }).fill("1995");
+  await expect(say).toContainText("Opal Pell 1/8, was 1/12");
+  await page.getByRole("slider", { name: /Samuel Pell/ }).press("ArrowRight");
+  await expect(page.getByRole("slider", { name: /Samuel Pell/ })).toHaveValue("1996");
+  await page.getByRole("button", { name: "Put the dates back" }).click();
+  await expect(say).toContainText("Opal Pell holds 1/12");
+  await page.getByLabel("I have the paper").first().check();
+  await expect(page.getByText("1 does not.")).toBeVisible();
+});
+
+test("wrong password says so", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("nobody@example.com");
+  await page.getByLabel("Password").fill("not the password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Invalid email or password" })).toBeVisible();
+});
+
+test("every page is accessible and fits the screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const path of ["/", "/how-it-works", "/rules", "/rules/south-carolina", "/rules/virginia", "/pricing", "/method", "/help", "/contact", "/privacy", "/terms", "/sign-up", "/sign-in", "/forgot", "/reset", "/rules/georgia", "/no-such-page"]) { await page.goto(path); await checkPage(page); }
+  await signUp(page);
+  for (const path of ["/app", "/app/new", "/app/files", "/app/history", "/app/settings", "/app/account"]) { await page.goto(path); await checkPage(page); }
+});
