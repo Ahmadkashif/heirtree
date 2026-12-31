@@ -3,7 +3,7 @@ import { Doc } from "@/product/doc";
 import { getTitle, saveTitle, type TitleRow } from "@/product/titles";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
-import { deleteFile } from "@/server/files";
+import { deleteFile, fileInUse } from "@/server/files";
 import { assertRoom } from "@/server/plans";
 
 export const GET = api(({ ws, params }) => ({ title: getTitle(ws.data, params.id) }));
@@ -27,6 +27,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
 export const DELETE = api(({ ws, params }) => {
   const t = getTitle(ws.data, params.id);
   ws.data.remove("title", t.id);
-  for (const p of t.doc.papers) if (p.file && ws.data.find("file", p.file)) deleteFile(ws.id, p.file);
+  // Another record, or its Undo history, may hold the same scan.
+  for (const p of t.doc.papers) if (p.file && ws.data.find("file", p.file) && !fileInUse(ws.id, p.file)) deleteFile(ws.id, p.file);
   ws.record("title.deleted", t.name);
 });
