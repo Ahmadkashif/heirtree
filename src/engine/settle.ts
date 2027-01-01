@@ -3,14 +3,15 @@ import { day, exact, iso, long, middle, range } from "./dates.ts";
 import { add, cmp, type Frac, mul, one, read, same, show, sub, sum, zero } from "./fraction.ts";
 import { descend, scale } from "./descend.ts";
 import { type Dates, dayOf, Kin, Stuck } from "./kin.ts";
-import { inOrder, partOf, type Point, stamp } from "./order.ts";
+import { groups, inOrder, partOf, type Point, stamp } from "./order.ts";
 import { spanOf, states, versionFor, versions } from "./rules.ts";
-import type { Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
+import type { Deed, Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
 
+const deedDay = (d: Deed) => (exact(d.date) ? day(d.date) : middle(d.date));
 /** `law: "today"` uses the newest rule for every death. That is wrong, and is here to measure how wrong. */
 /** `swap` takes the other order for the deeds of one point to check. */
 /** `on` is the day it is for the reader, such as "2027-01-14". It only matters for who may still be a child. */
-export function settle(given: File, { dates, without, law, on, swap }: { dates?: Dates; without?: Fact; law?: "today"; on?: string; swap?: Id } = {}): Settled {
+export function settle(given: File, { dates, without, law, on, swap, deedDays }: { dates?: Dates; without?: Fact; law?: "today"; on?: string; swap?: Id; /** Another day for a deed known only by its month or year. */ deedDays?: ReadonlyMap<Id, number> } = {}): Settled {
   const file: File = without ? { ...given, marriages: given.marriages.filter((m) => `marriage:${m.id}` !== without), births: given.births.filter((b) => `birth:${b.id}` !== without) } : given;
   const people = new Map(file.people.map((p) => [p.id, p])), name = (id: Id) => people.get(id)?.name ?? "someone";
   const holds = new Map<Id, Frac>(), fromParent = new Set<Id>(), used = new Set<Fact>(), notes: Note[] = [], open: Open[] = [], life: LifeEstate[] = [], steps: Step[] = [], trouble: string[] = [], points: Point[] = [];
@@ -22,7 +23,7 @@ export function settle(given: File, { dates, without, law, on, swap }: { dates?:
   const joint = new Set(file.held === "survivorship" && owners.length > 1 ? owners.map((o) => o.person) : []);
 
   const events = [
-    ...file.deeds.map((d) => ({ at: exact(d.date) ? day(d.date) : middle(d.date), deed: d, dead: null, order: 0 })),
+    ...file.deeds.map((d) => ({ at: deedDays?.get(d.id) ?? deedDay(d), deed: d, dead: null, order: 0 })),
     ...file.people.filter((p) => p.life === "dead" && p.died).map((p) => ({ at: dayOf(p, dates)!, deed: null, dead: p, order: 1 })),
   ].sort((a, b) => a.at - b.at || a.order - b.order);
 
@@ -102,7 +103,7 @@ export function settle(given: File, { dates, without, law, on, swap }: { dates?:
   last.sort((a, b) => cmp(b.share, a.share) || (name(a.person) < name(b.person) ? -1 : 1));
   const now = totals({ owners: last, open });
   // A try-out only needs the shares, so it does not start more try-outs.
-  for (const { kind, about, text, get, seen, other } of without || dates || swap ? [] : points) {
+  for (const { kind, about, text, get, seen, other } of without || dates || swap || deedDays ? [] : points) {
     // Both results, so that somebody with an older paper sees which one it shows. Only the people whose share differs.
     const was = other ? totals(settle(given, { law, on, swap: about })) : now, ids = [...new Set([...now.keys(), ...was.keys()])].filter((k) => !same(now.get(k) ?? zero, was.get(k) ?? zero));
     const tell = (m: Map<string, Frac>) => ids.map((k) => { const f = m.get(k), stopped = k.startsWith("open:"); return `${stopped ? `${name(k.slice(5))}, not settled,` : name(k)} ${f ? show(f) : "nothing"}`; }).join(", ");
@@ -127,6 +128,21 @@ export function dateMatters(file: File, base: Settled): { person: Id; share: Fra
   for (const p of file.people) if (p.life === "dead" && p.died && !exact(p.died)) {
     const r = range(p.died), swings = [r.lo, r.hi].map((d) => moved(base, settle(file, { dates: new Map([[p.id, d]]) }))), most = cmp(swings[0], swings[1]) > 0 ? swings[0] : swings[1];
     if (cmp(most, zero) > 0) out.push({ person: p.id, share: most });
+  }
+  return out;
+}
+/** Deeds known only by month or year where another deed or a death could fall on the other side and change somebody's share. Deeds of one date that touch each other move together: their own order has its own point. */
+export function deedDateMatters(file: File, base: Settled): { deeds: Deed[]; share: Frac }[] {
+  const out: { deeds: Deed[]; share: Frac }[] = [], vague = file.deeds.filter((d) => !exact(d.date) && partOf(d));
+  if (!vague.length) return out;
+  const died = new Map(file.people.filter((p) => p.life === "dead" && p.died).map((p) => [p.id, dayOf(p)!])), others = [...died.values(), ...file.deeds.map(deedDay)];
+  for (const date of new Set(vague.map((d) => d.date))) for (const deeds of groups(vague.filter((d) => d.date === date))) {
+    // Nobody signs a deed, or gets one, after they died.
+    const r = range(date), last = Math.min(r.hi, ...deeds.flatMap((d) => [died.get(d.from) ?? r.hi, died.get(d.to) ?? r.hi]));
+    const days = new Set([r.lo, last, ...others.flatMap((t) => [t - 1, t, t + 1])].filter((t) => t >= r.lo && t <= last));
+    let most = zero;
+    for (const t of days) { const m = moved(base, settle(file, { deedDays: new Map(deeds.map((d) => [d.id, t])) })); if (cmp(m, most) > 0) most = m; }
+    if (cmp(most, zero) > 0) out.push({ deeds, share: most });
   }
   return out;
 }

@@ -233,6 +233,41 @@ describe("hard cases", () => {
       for (const n of Object.values(count)) expect(n).toBeGreaterThan(20);
     });
   });
+  describe("a deed known only by its year or month", () => {
+    type D = [from: string, to: string, date: string, part?: string];
+    /** Ann and Bo each got half in 1980. Kim is Bo's child. Cy and Di hold nothing until a deed. */
+    const with1 = (deeds: D[], died: Record<string, string> = {}) => { const f = sc("1980-01-01").kids(["owner"], ["ann", "bo"]).kids(["bo"], ["kim"]).p("cy").p("di"); for (const [id, on] of Object.entries(died)) Object.assign(f.file.people.find((p) => p.id === id)!, { life: "dead", died: on }); f.file.deeds.push(...deeds.map(([from, to, date, part = "all"], i) => ({ id: `d${i + 1}`, date, from, to, part, note: "" }))); return f.file; };
+    const points = (f: File) => gaps(f, settle(f), { papers: {}, accepted: {} }).filter((g) => /^date:d\d/.test(g.key)).map((g) => `${g.title}. ${g.get} ${show(g.share)}`);
+    test("a death or another deed on the other side of it", () => {
+      // Kim sold in 1990, and Bo, whose share Kim inherits, died in the fall of that year.
+      const f = with1([["kim", "cy", "1990"]], { bo: "1990-10-01" });
+      expect(points(f)).toEqual(["The exact day of kim's deed to cy changes the shares. We only have 1990. Get the recorded deed, then remove this one and add it again with the full date. 1/2"]);
+      expect(shares(f)).toBe("ann 1/2, kim 1/2"); // nothing is put in another order
+      expect(points(with1([["kim", "cy", "1990"]], { bo: "1991-01-01" }))).toEqual([]); expect(points(with1([["kim", "cy", "1990-09"]], { bo: "1990-10-01" }))).toEqual([]); expect(points(with1([["kim", "cy", "1990-10"]], { bo: "1990-10-12" }))).toHaveLength(1);
+      // Cy passes on what Ann gave. One of the two dates is only a year.
+      expect(points(with1([["ann", "cy", "1990"], ["cy", "di", "1990-09-01"]]))).toHaveLength(1); expect(points(with1([["ann", "cy", "1990-02-01"], ["cy", "di", "1990"]]))).toHaveLength(1);
+      expect(points(with1([["ann", "cy", "1989-12-31"], ["cy", "di", "1990"]]))).toEqual([]); expect(points(with1([["ann", "cy", "1990"], ["bo", "di", "1990-09-01"]]))).toEqual([]);
+    });
+    test("nobody signs or gets a deed after they died", () => {
+      expect(points(with1([["bo", "cy", "1990"]], { bo: "1990-10-01" }))).toEqual([]); expect(points(with1([["bo", "cy", "1990"]], { bo: "1990" }))).toEqual([]);
+      // The middle of the year falls after Bo's death, so the deed moves nothing. It must have come first.
+      expect(points(with1([["bo", "cy", "1990"]], { bo: "1990-03-01" }))).toHaveLength(1); expect(points(with1([["bo", "cy", "1990"]], { bo: "1989-03-01" }))).toEqual([]);
+    });
+    test("deeds of one year that touch each other have one point for their order, and one more only when something else falls between", () => {
+      expect(points(with1([["ann", "cy", "1990"], ["cy", "di", "1990"]]))).toEqual([]);
+      expect(points(with1([["kim", "cy", "1990"], ["cy", "di", "1990"]], { bo: "1990-10-01" }))).toEqual(["The exact days of 2 deeds change the shares: kim to cy, cy to di. We only have 1990. Get the recorded deeds, then remove these and add them again with the full date. 1/2"]);
+    });
+    test("random years: the point is there exactly when some day of that year gives other shares", () => {
+      let seed = 11; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n, who = ["ann", "bo", "kim", "cy", "di"], date = () => new Date(Date.UTC(1990, 0, 1 + rnd(365))).toISOString().slice(0, 10), count = [0, 0];
+      for (let k = 0; k < 150; k++) {
+        const some = (on: string): D => { const a = rnd(5); return [who[a], who[(a + 1 + rnd(4)) % 5], on, rnd(2) ? "all" : "1/2"]; }, rest = Array.from({ length: 1 + rnd(2) }, () => some(date())), died: Record<string, string> = rnd(2) ? { bo: date() } : {};
+        const d = some("1990"), f = with1([d, ...rest], died), base = shares(f), at = JSON.stringify([d, rest, died]); let other = false;
+        for (let i = 0; i < 365 && !other; i++) { const on = new Date(Date.UTC(1990, 0, 1 + i)).toISOString().slice(0, 10); if (rest.some((x) => x[2] === on) || [d[0], d[1]].some((p) => died[p] && on > died[p])) continue; other = shares(with1([[d[0], d[1], on, d[3]], ...rest], died)) !== base; }
+        expect(points(f).length, at).toBe(other ? 1 : 0); count[+other]++;
+      }
+      for (const n of count) expect(n).toBeGreaterThan(20);
+    });
+  });
   test("two record owners, in common and with survivorship", () => {
     const f = () => { const x = new Family("SC").p("owner", "2001-01-01").p("wife", "2010-01-01").wed("owner", "wife").kids(["owner", "wife"], ["a"]).kids(["owner"], ["b"]); x.file.owners = [{ person: "owner", share: "1/2" }, { person: "wife", share: "1/2" }]; return x.file; };
     expect(shares(f())).toBe("a 7/8, b 1/8");

@@ -41,6 +41,11 @@ test("every paper with shares says when the order of deeds of one day is not che
     expect(flat(await get("affidavit", more))).toContain("To check: The order of the 3 deeds"); expect(flat(await get("shares", more))).toContain("before the file changed: accepted without a paper by Lee Sample");
   }
 });
+test("the list of missing proofs asks for the full date of a deed when it matters", async () => {
+  // Howard held what Alma left, from June 20, 1984. His deed is from some day of that year.
+  const d = farm(); d.deeds = [{ id: "s0", date: "1984", from: "h", to: "y", part: "all", note: "" }];
+  expect((await get("missing", d)).replace(/\s+/g, " ")).toContain("The exact day of Howard Cole's deed to Evan Cole changes the shares"); d.deeds[0].date = "1985"; expect(await get("missing", d)).not.toContain("The exact day of");
+});
 test("the spreadsheet can't run a formula", async () => { const d = first(); d.people[1].name = "=HYPERLINK(1)"; const t = await get("sheet", d); expect(t).toContain(`"'=HYPERLINK(1)","1/1","100%"`); });
 test("names from many languages print, and nothing turns into a question mark by accident", async () => {
   expect(letters("Zoë Núñez, Łukasz Đặng’s “Lot”")).toBe("Zoë Núñez, Lukasz Dang’s “Lot”");

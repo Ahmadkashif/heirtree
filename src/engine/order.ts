@@ -8,13 +8,13 @@ const passes = (x: Deed, y: Deed) => x.to === y.from, rivals = (x: Deed, y: Deed
 const touch = (x: Deed, y: Deed) => passes(x, y) || passes(y, x) || x.from === y.from;
 
 /** Deeds that can change what another one of them moves, in the order they were typed. */
-function groups(deeds: Deed[]): Deed[][] {
+export function groups(deeds: Deed[]): Deed[][] {
   const left = new Set(deeds), out: Deed[][] = [];
   for (const first of deeds) {
     if (!left.delete(first)) continue;
     const group = [first];
     for (const x of group) for (const y of left) if (touch(x, y)) { left.delete(y); group.push(y); }
-    if (group.length > 1) out.push(deeds.filter((d) => group.includes(d)));
+    out.push(deeds.filter((d) => group.includes(d)));
   }
   return out;
 }
@@ -43,6 +43,7 @@ export function stamp(s: string) { let h = 0x811c9dc5; for (let i = 0; i < s.len
 export function inOrder(deeds: Deed[], holds: ReadonlyMap<Id, Frac>, name: (id: Id) => string, swap?: Id): { deeds: Deed[]; points: Point[] } {
   const out = [...deeds], points: Point[] = [];
   for (const typed of groups(deeds.filter(partOf))) {
+    if (typed.length < 2) continue;
     const date = typed[0].date, had = (id: Id) => cmp(holds.get(id) ?? zero, zero) > 0;
     const received = exact(date) ? receiveFirst(typed) : null, clear = !!received && !typed.some((x) => had(x.from) && typed.some((y) => passes(y, x)));
     // Only people who hold something by then can move anything.

@@ -1,7 +1,7 @@
 /** What the answer rests on, whether a paper backs it, and how much of the land hangs on it. */
 import { exact, long, on } from "./dates.ts";
 import { add, cmp, type Frac, zero } from "./fraction.ts";
-import { dateMatters, moved, settle } from "./settle.ts";
+import { dateMatters, deedDateMatters, moved, settle } from "./settle.ts";
 import type { Fact, File, Id, Settled } from "./types.ts";
 
 export type Backing = {
@@ -48,6 +48,10 @@ export function gaps(file: File, base: Settled, back: Backing): Gap[] {
     if (kind === "deed") { const d = file.deeds.find((x) => x.id === id)!; add1(fact, `${name(d.from)}'s deed to ${name(d.to)}, ${long(d.date)}`, "Recorded deed, with the book and page.", base.steps.find((s) => s.kind === "deed" && s.takers[0].path[0] === fact)?.held ?? zero); }
   }
   for (const d of dateMatters(file, base)) { const p = who.get(d.person)!; out.push({ key: `date:${d.person}`, fact: null, title: `The exact day ${p.name} died changes the shares`, get: `We only have ${long(p.died)}. ${exact(p.died) ? "" : "Get the death certificate and add the full date."}`, share: d.share, state: "check" }); }
+  for (const { deeds, share } of deedDateMatters(file, base)) {
+    const few = deeds.map((d) => `${name(d.from)} to ${name(d.to)}`), one = deeds.length === 1;
+    out.push({ key: `date:${deeds.at(-1)!.id}`, fact: null, title: one ? `The exact day of ${name(deeds[0].from)}'s deed to ${name(deeds[0].to)} changes the shares` : `The exact days of ${deeds.length} deeds change the shares: ${few.slice(0, 8).join(", ")}${few.length > 8 ? ` and ${few.length - 8} more` : ""}`, get: `We only have ${long(deeds[0].date)}. Get the recorded ${one ? "deed, then remove this one and add it" : "deeds, then remove these and add them"} again with the full date.`, share, state: "check" });
+  }
   for (const n of base.notes) {
     const key = `${n.kind}:${n.about}`, b = n.kind === "paternity" ? file.births.find((x) => x.id === n.about) : undefined;
     out.push({ key: `note:${key}`, fact: `note:${key}`, title: n.text, get: n.get, share: b && b.paternity === "unknown" ? moved(base, settle({ ...file, births: file.births.map((x) => (x.id === b.id ? { ...x, paternity: "proved" } : x)) })) : zero, state: back.accepted[`note:${key}`] ? "accepted" : "check" });
