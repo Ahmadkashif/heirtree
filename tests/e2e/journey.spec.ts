@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { words } from "../pdf-text";
-import { checkPage, lastMail, linkIn, newEmail, openMenu, password, signIn, signUp } from "./helpers";
+import { checkPage, lastMail, linkIn, newEmail, openMenu, password, quietLink, signIn, signUp } from "./helpers";
 
 // Each run has its own address, so the sign-up limit does not stop the tests.
 test.beforeEach(async ({ context }, info) => {
@@ -116,6 +116,7 @@ test("a stranger signs up, draws a family, proves a link, prints the affidavit a
   await expect(page.locator("[data-part=share] code")).toHaveText(url);
   const other = await browser.newContext({ viewport: page.viewportSize()! }), visitor = await other.newPage();
   const res = await visitor.goto(url);
+  await quietLink(other.request, url);
   expect(res!.headers()["x-robots-tag"]).toContain("noindex");
   await head(visitor, "Can you help us find these papers?");
   await expect(visitor.getByRole("heading", { name: "Esther Reed died on June 9, 2004" })).toBeVisible();
