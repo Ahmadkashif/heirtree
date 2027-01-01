@@ -1,14 +1,16 @@
 /** What the answer rests on, whether a paper backs it, and how much of the land hangs on it. */
 import { exact, long, on } from "./dates.ts";
 import { add, cmp, type Frac, zero } from "./fraction.ts";
+import { noteKey } from "./kin.ts";
+import { stamp } from "./order.ts";
 import { dateMatters, deedDateMatters, moved, settle } from "./settle.ts";
 import type { Fact, File, Id, Settled } from "./types.ts";
 
 export type Backing = {
-  /** Facts with at least one paper behind them. */
-  papers: Record<Fact, string[]>;
-  /** Facts a named person accepted without a paper. */
-  accepted: Record<Fact, { by: string; reason: string }>;
+  /** The papers behind each fact. `seen`: what was entered when the paper was linked. */
+  papers: Record<Fact, { name: string; seen?: string }[]>;
+  /** Facts and points a named person accepted. `seen`: what was entered then. */
+  accepted: Record<Fact, { by: string; reason: string; on?: string; seen?: string }>;
 };
 export type Gap = {
   key: string; title: string; get: string;
@@ -16,7 +18,25 @@ export type Gap = {
   share: Frac;
   state: "missing" | "backed" | "accepted" | "check";
   fact: Fact | null;
+  /** What it rests on, as it is entered now. A paper or a mark counts only while it was given for the same. */
+  seen: string;
+  /** What stood behind it before the file changed: papers, or a person's mark with the key it is kept under. */
+  before: { papers: string[] } | { key: Fact; by: string; on: string } | null;
 };
+/** What one fact rests on. "Left no will" and a deed rest on nothing that can be entered in another way. */
+export function rests(file: File, fact: Fact): string {
+  const [kind, id] = fact.split(":"), m = kind === "marriage" || kind === "divorce" ? file.marriages.find((x) => x.id === id) : null, b = kind === "birth" ? file.births.find((x) => x.id === id) : null;
+  if (kind === "death") return file.people.find((p) => p.id === id)?.died ?? "";
+  if (m) return kind === "marriage" ? m.from : m.to;
+  if (b) return b.how === "unmarried" ? `${b.how} ${b.paternity}` : b.how;
+  if (kind !== "family") return "";
+  const sorted = (l: Id[]) => [...new Set(l)].sort().join(" "), all = `${sorted(file.births.filter((x) => x.parent === id).map((x) => x.child))}, ${sorted(file.marriages.flatMap((x) => (x.a === id ? [x.b] : x.b === id ? [x.a] : [])))}`;
+  return all.length > 200 ? `long ${stamp(all)}` : all;
+}
+/** A point about the order of deeds of one day. */
+export const dayOrder = /^note:(order|first):/;
+/** The deeds that a mark on such a point was given for. */
+export const markedDeeds = (key: Fact, seen = "") => [...new Set([key.split(":")[2], ...seen.split(" ").slice(1)])];
 const died = (n: string, d: string) => `${n} died${d ? ` ${on(d)}` : ""}`;
 
 /** One line for each fact, the largest share of land first. */
@@ -28,7 +48,15 @@ export function gaps(file: File, base: Settled, back: Backing): Gap[] {
     for (const t of s.takers) for (const f of t.path) through.set(f, add(through.get(f) ?? zero, t.share));
   }
   const out: Gap[] = [];
-  const add1 = (fact: Fact, title: string, get: string, share: Frac) => out.push({ key: fact, fact, title, get, share, state: back.papers[fact]?.length ? "backed" : back.accepted[fact] ? "accepted" : "missing" });
+  /** Does a paper or a mark still count? If not, `old` is the key of a mark that did. */
+  const judge = (key: Fact, seen: string, open: "missing" | "check", old?: Fact): Pick<Gap, "state" | "seen" | "before"> => {
+    const papers = back.papers[key] ?? [], mark = back.accepted[key], was = mark ? key : old;
+    if (papers.some((p) => p.seen === seen)) return { state: "backed", seen, before: null };
+    if (mark?.seen === seen) return { state: "accepted", seen, before: null };
+    if (papers.length) return { state: "check", seen, before: { papers: papers.map((p) => p.name) } };
+    return { state: open, seen, before: was ? { key: was, by: back.accepted[was].by, on: back.accepted[was].on ?? "" } : null };
+  };
+  const add1 = (fact: Fact, title: string, get: string, share: Frac) => out.push({ key: fact, fact, title, get, share, ...judge(fact, rests(file, fact), "missing") });
   for (const fact of base.used) {
     const [kind, id] = fact.split(":") as [string, Id];
     const hung = passed.get(id) ?? through.get(`death:${id}`) ?? zero;
@@ -47,14 +75,16 @@ export function gaps(file: File, base: Settled, back: Backing): Gap[] {
     }
     if (kind === "deed") { const d = file.deeds.find((x) => x.id === id)!; add1(fact, `${name(d.from)}'s deed to ${name(d.to)}, ${long(d.date)}`, "Recorded deed, with the book and page.", base.steps.find((s) => s.kind === "deed" && s.takers[0].path[0] === fact)?.held ?? zero); }
   }
-  for (const d of dateMatters(file, base)) { const p = who.get(d.person)!; out.push({ key: `date:${d.person}`, fact: null, title: `The exact day ${p.name} died changes the shares`, get: `We only have ${long(p.died)}. ${exact(p.died) ? "" : "Get the death certificate and add the full date."}`, share: d.share, state: "check" }); }
+  for (const d of dateMatters(file, base)) { const p = who.get(d.person)!; out.push({ key: `date:${d.person}`, fact: null, title: `The exact day ${p.name} died changes the shares`, get: `We only have ${long(p.died)}. ${exact(p.died) ? "" : "Get the death certificate and add the full date."}`, share: d.share, state: "check", seen: "", before: null }); }
   for (const { deeds, share } of deedDateMatters(file, base)) {
     const few = deeds.map((d) => `${name(d.from)} to ${name(d.to)}`), one = deeds.length === 1;
-    out.push({ key: `date:${deeds.at(-1)!.id}`, fact: null, title: one ? `The exact day of ${name(deeds[0].from)}'s deed to ${name(deeds[0].to)} changes the shares` : `The exact days of ${deeds.length} deeds change the shares: ${few.slice(0, 8).join(", ")}${few.length > 8 ? ` and ${few.length - 8} more` : ""}`, get: `We only have ${long(deeds[0].date)}. Get the recorded ${one ? "deed, then remove this one and add it" : "deeds, then remove these and add them"} again with the full date.`, share, state: "check" });
+    out.push({ key: `date:${deeds.at(-1)!.id}`, fact: null, title: one ? `The exact day of ${name(deeds[0].from)}'s deed to ${name(deeds[0].to)} changes the shares` : `The exact days of ${deeds.length} deeds change the shares: ${few.slice(0, 8).join(", ")}${few.length > 8 ? ` and ${few.length - 8} more` : ""}`, get: `We only have ${long(deeds[0].date)}. Get the recorded ${one ? "deed, then remove this one and add it" : "deeds, then remove these and add them"} again with the full date.`, share, state: "check", seen: "", before: null });
   }
+  const keys = new Set(base.notes.map(noteKey)), idle = Object.keys(back.accepted).filter((k) => k.startsWith("note:") && !keys.has(k));
   for (const n of base.notes) {
-    const key = `${n.kind}:${n.about}`, b = n.kind === "paternity" ? file.births.find((x) => x.id === n.about) : undefined;
-    out.push({ key: `note:${key}`, fact: `note:${key}`, title: n.text, get: n.get, share: b && b.paternity === "unknown" ? moved(base, settle({ ...file, births: file.births.map((x) => (x.id === b.id ? { ...x, paternity: "proved" } : x)) })) : zero, state: back.accepted[`note:${key}`] ? "accepted" : "check" });
+    // A mark on deeds of one day may be kept under another deed of that day.
+    const key = noteKey(n), deeds = dayOrder.test(key) ? n.seen.split(" ").slice(1) : [], at = idle.findIndex((k) => (deeds.length ? dayOrder.test(k) && markedDeeds(k, back.accepted[k].seen).some((d) => deeds.includes(d)) : k === `note:${n.kind}:${n.about}`)), b = n.kind === "paternity" ? file.births.find((x) => x.id === n.about) : undefined;
+    out.push({ key, fact: key, title: n.text, get: n.get, share: b && b.paternity === "unknown" ? moved(base, settle({ ...file, births: file.births.map((x) => (x.id === b.id ? { ...x, paternity: "proved" } : x)) })) : zero, ...judge(key, n.seen, "check", at < 0 || back.accepted[key] ? undefined : idle.splice(at, 1)[0]) });
   }
   const order = { check: 0, missing: 0, accepted: 1, backed: 2 };
   return out.sort((a, b) => order[a.state] - order[b.state] || cmp(b.share, a.share) || a.title.localeCompare(b.title));

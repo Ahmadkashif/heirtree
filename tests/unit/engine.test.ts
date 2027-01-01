@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type File, frac, gaps, one, same, settle, show, sum, versions } from "@/engine";
+import { type File, frac, gaps, noteKey, one, same, settle, show, sum, versions } from "@/engine";
 import { Family } from "@/site/family";
 
 /** "wife 1/3, son 2/3", stopped shares as "?name". Every answer must account for the whole. */
@@ -147,7 +147,8 @@ describe("hard cases", () => {
     type D = [from: string, to: string, part?: string, date?: string];
     /** Ann and Bo each got half in 1980. Cy, Di and Ed hold nothing until a deed. */
     const on = (...l: D[]) => { const f = sc("1980-01-01").kids(["owner"], ["ann", "bo"]).p("cy").p("di").p("ed"); f.file.deeds.push(...l.map(([from, to, part = "all", date = "1990-03-12"], i) => ({ id: `d${i + 1}`, date, from, to, part, note: "" }))); return f.file; };
-    const notes = (file: File) => settle(file).notes.filter((n) => /^(order|first)-/.test(n.kind)).map((n) => `${n.kind.split("-")[0]} ${n.about}`);
+    const key = (f: File) => { const n = settle(f).notes.find((x) => /^(order|first)$/.test(x.kind))!; return { [noteKey(n)]: { by: "Lee", reason: "Read the index", seen: n.seen } }; }, points = (f: File, accepted: ReturnType<typeof key>) => gaps(f, settle(f), { papers: {}, accepted }).filter((g) => /^note:(order|first):/.test(g.key)), state = (f: File, k: ReturnType<typeof key>) => points(f, k).map((g) => g.state);
+    const notes = (file: File) => settle(file).notes.filter((n) => /^(order|first)$/.test(n.kind)).map((n) => `${n.kind} ${n.about}`);
     test("a person gives after receiving, whatever was typed first", () => {
       for (const l of [[["di", "ed"], ["cy", "di"], ["ann", "cy"]], [["cy", "di"], ["di", "ed"], ["ann", "cy"]], [["di", "ed"], ["ann", "cy"], ["cy", "di"]]] as D[][]) { expect(shares(on(...l))).toBe("bo 1/2, ed 1/2"); expect(notes(on(...l))).toEqual(["first d3"]); }
       const s = settle(on(["cy", "di"], ["ann", "cy"])), n = s.notes.find((x) => x.kind.startsWith("first"))!;
@@ -170,7 +171,6 @@ describe("hard cases", () => {
       expect(settle(f).notes.find((n) => n.kind.startsWith("first"))!.text).toContain("That gives: kid 1/2, cy nothing. In the order they were typed it would be: kid nothing, cy 1/2.");
     });
     test("a mark stops counting when the deeds, their order or the shares change", () => {
-      const key = (f: File) => { const n = settle(f).notes.find((x) => /^(order|first)-/.test(x.kind))!; return `note:${n.kind}:${n.about}`; }, state = (f: File, k: string) => gaps(f, settle(f), { papers: {}, accepted: { [k]: { by: "Lee", reason: "Read the index" } } }).filter((g) => /^note:(order|first)-/.test(g.key)).map((g) => g.state);
       for (const l of [[["cy", "di"], ["ann", "cy"]], [["ann", "cy", "1/2"], ["ann", "di"]]] as D[][]) {
         const f = on(...l), k = key(f); expect(state(f, k)).toEqual(["accepted"]);
         // A new name or another person's death changes nothing here.
@@ -181,6 +181,11 @@ describe("hard cases", () => {
         // Ann held more that day: a third child of the owner is taken out.
         expect(state({ ...f, births: f.births.filter((b) => b.child !== "bo") }, k)).toEqual(["check"]);
       }
+    });
+    test("a mark that no longer counts is named on the point that took its place, whichever deed is added or removed", () => {
+      const f = on(["cy", "di"], ["ann", "cy"]), k = key(f), [one, two] = f.deeds, old = { by: "Lee" };
+      for (const deeds of [[one, two, { ...two, id: "d9", from: "di", to: "ed" }], [one, { ...two, id: "d9", part: "1/2" }], [{ ...one, id: "d9", part: "1/2" }, two]]) expect(points({ ...f, deeds }, k), JSON.stringify(deeds)).toMatchObject([{ state: "check", before: old }]);
+      expect(points({ ...f, deeds: [{ ...one, id: "d8" }, { ...two, id: "d9" }] }, k)).toMatchObject([{ state: "check", before: null }]);
     });
     test("sixty such days are worked out at once", () => {
       const l: D[] = Array.from({ length: 60 }, (_, i) => `19${30 + i}-03-12`).flatMap((date, i) => (i % 2 ? [["ann", "cy", "1/2", date], ["di", "ann", "1/2", date]] : [["cy", "di", "1/2", date], ["ann", "cy", "1/2", date]]) as D[]), f = on(...l);

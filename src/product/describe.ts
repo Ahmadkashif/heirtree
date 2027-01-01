@@ -24,9 +24,11 @@ export function describe(a: Doc, b: Doc): string[] {
   each(a.births, b.births, (x) => `${was(x.child)} as ${was(x.parent)}'s child`, (o, x) => { const n = `${was(x.child)} as ${was(x.parent)}'s child`; set(n, say(hows, o.how), say(hows, x.how)); set(`${n}, father,`, say(paternities, o.paternity), say(paternities, x.paternity)); });
   each(a.deeds, b.deeds, (x) => `a deed from ${was(x.from)} to ${was(x.to)}`, (_, x) => out.push(`Changed the deed from ${was(x.from)} to ${was(x.to)}`));
   each(a.rulings, b.rulings, (r) => `${r.by}'s decision on ${was(r.death)}'s share`, (_, r) => out.push(`Changed the decision on ${was(r.death)}'s share`));
-  each(a.papers, b.papers, (p) => `the paper "${p.name}"`, (o, p) => { if (o.name !== p.name) set("Paper", text(o.name), text(p.name)); if (o.where !== p.where) set(`"${p.name}", where to find it,`, text(o.where), text(p.where)); if (o.file !== p.file) out.push(`${p.file ? "Attached a scan to" : "Took the scan off"} "${p.name}"`); if (o.facts.join() !== p.facts.join()) out.push(`"${p.name}" now backs ${p.facts.length} fact${p.facts.length === 1 ? "" : "s"}`); });
+  each(a.papers, b.papers, (p) => `the paper "${p.name}"`, (o, p) => { if (o.name !== p.name) set("Paper", text(o.name), text(p.name)); if (o.where !== p.where) set(`"${p.name}", where to find it,`, text(o.where), text(p.where)); if (o.file !== p.file) out.push(`${p.file ? "Attached a scan to" : "Took the scan off"} "${p.name}"`); if (o.facts.join() !== p.facts.join()) out.push(`"${p.name}" now backs ${p.facts.length} fact${p.facts.length === 1 ? "" : "s"}`);
+    const again = p.facts.filter((f) => o.facts.includes(f) && o.seen[f] !== p.seen[f]).length; if (again) out.push(`Confirmed that "${p.name}" shows ${again} fact${again === 1 ? "" : "s"} as entered now`); });
   for (const [f, x] of Object.entries(b.accepted)) if (JSON.stringify(a.accepted[f]) !== JSON.stringify(x)) out.push(`${x.by} accepted something without a paper: ${x.reason}`);
-  for (const f of Object.keys(a.accepted)) if (!b.accepted[f]) out.push("Took back something accepted without a paper");
+  // A new mark takes the place of the one that no longer counted.
+  if (Object.keys(b.accepted).every((f) => a.accepted[f])) for (const f of Object.keys(a.accepted)) if (!b.accepted[f]) out.push("Took back something accepted without a paper");
   if (JSON.stringify(a.affiant) !== JSON.stringify(b.affiant)) out.push(`The person swearing is now ${b.affiant.name || "blank"}`);
   return out;
 }

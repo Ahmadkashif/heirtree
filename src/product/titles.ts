@@ -4,7 +4,7 @@ import { Oops } from "../server/errors.ts";
 import type { Scoped } from "../server/scoped.ts";
 import type { Workspace } from "../server/workspace.ts";
 import { describe } from "./describe.ts";
-import { type Doc, readDoc, tidy } from "./doc.ts";
+import { carry, type Doc, readDoc, tidy } from "./doc.ts";
 import type { Finished } from "./finished.ts";
 
 export type TitleRow = { id: string; name: string; closed: number; version: number; doc: string; created_at: string; updated_at: string } & Finished;
@@ -25,7 +25,7 @@ export const listTitles = (data: Scoped) => data.list<TitleRow>("title", { desc:
 /** Saves a change if nobody else changed the file first, and keeps the version before it. */
 export function saveTitle(ws: Workspace, id: string, version: number, given: Doc): Title {
   return db().transaction(() => {
-    const old = getTitle(ws.data, id), doc = tidy(given);
+    const old = getTitle(ws.data, id), doc = carry(old.doc, tidy(given));
     if (old.version !== version) throw new Oops(409, STALE, "stale");
     const what = describe(old.doc, doc);
     if (!what.length) return old;

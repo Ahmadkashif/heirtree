@@ -34,11 +34,11 @@ test("every paper with shares says when the order of deeds of one day is not che
   for (const [d, kind, says] of [[sold([["x", "y"], ["c", "x"]]), "first", "We follow the 2 deeds dated March 12, 1990 so that each person receives before giving: Celia Rudd to Dana Cole, then Dana Cole to Evan Cole. That gives:"], [sold([["h", "y"], ["c", "h"]]), "order", "If each person received before giving, it would be:"], [sold([["c", "x"], ["c", "y"]]), "order", "The order of the 2 deeds dated March 12, 1990 decides the shares."], [sold([["x", "y"], ["c", "x"]], "1990"), "order", "The order of the 2 deeds dated 1990 decides the shares."]] as const) {
     for (const what of prints) expect(flat(await get(what, d)), `${what}, ${says}`).toContain(says);
     // Checked by a named person: the table of shares says who, and the affidavit no longer asks.
-    const ok = readDoc({ ...d, accepted: { ...d.accepted, [answer(d).gaps.find((g) => g.key.startsWith(`note:${kind}-`))!.key]: { by: "Lee Sample", reason: "Read the index", on: "2026-12-30" } } });
+    const ok = readDoc({ ...d, accepted: { ...d.accepted, [answer(d).gaps.find((g) => g.key.startsWith(`note:${kind}:`))!.key]: { by: "Lee Sample", reason: "Read the index", on: "2026-12-30" } } });
     expect(flat(await get("affidavit", ok))).not.toContain(says); expect(flat(await get("shares", ok))).toContain("accepted without a paper by Lee Sample");
     // One more deed on that day: the old mark no longer counts.
     const more = { ...ok, deeds: [...ok.deeds, { ...ok.deeds[0], id: "s9", from: "y", to: "x" }] };
-    expect(flat(await get("affidavit", more))).toContain("To check: The order of the 3 deeds"); expect(flat(await get("shares", more))).toContain("before the file changed: accepted without a paper by Lee Sample");
+    expect(flat(await get("affidavit", more))).toContain("To check: The order of the 3 deeds"); expect(flat(await get("shares", more))).toContain("Before the file changed: accepted without a paper by Lee Sample");
   }
 });
 test("the list of missing proofs asks for the full date of a deed when it matters", async () => {

@@ -2,7 +2,7 @@
 import { day, exact, iso, long, middle, range } from "./dates.ts";
 import { add, cmp, type Frac, mul, one, read, same, show, sub, sum, zero } from "./fraction.ts";
 import { descend, scale } from "./descend.ts";
-import { type Dates, dayOf, Kin, Stuck } from "./kin.ts";
+import { type Dates, dayOf, Kin, noteKey, Stuck } from "./kin.ts";
 import { groups, inOrder, partOf, type Point, stamp } from "./order.ts";
 import { spanOf, states, versionFor, versions } from "./rules.ts";
 import type { Deed, Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
@@ -38,7 +38,7 @@ export function settle(given: File, { dates, without, law, on, swap, deedDays }:
         }
       }
       const d = e.deed, had = holds.get(d.from) ?? zero, part = partOf(d);
-      if (!part || cmp(had, zero) === 0 || !people.has(d.to)) { notes.push({ kind: "deed", about: d.id, text: `${name(d.from)} signed a deed dated ${long(d.date)}, but held no share on that day.`, get: "Check the date of the deed, and whether an earlier death or deed is missing." }); continue; }
+      if (!part || cmp(had, zero) === 0 || !people.has(d.to)) { notes.push({ kind: "deed", about: d.id, text: `${name(d.from)} signed a deed dated ${long(d.date)}, but held no share on that day.`, get: "Check the date of the deed, and whether an earlier death or deed is missing.", seen: "" }); continue; }
       const moved = mul(had, part);
       holds.set(d.from, sub(had, moved)); give(d.to, moved); used.add(`deed:${d.id}`);
       steps.push({ kind: "deed", person: d.from, date: d.date, day: e.at, held: moved, takers: [{ person: d.to, share: moved, as: "buyer", path: [`deed:${d.id}`] }], life: null, rule: null, words: [`${name(d.from)} deeded ${d.part === "all" ? "the whole share" : `${d.part} of the share`} to ${name(d.to)}.`], cites: [] });
@@ -86,7 +86,12 @@ export function settle(given: File, { dates, without, law, on, swap, deedDays }:
       for (const f of kin.used) used.add(f);
       stop(err.message, err.need);
     }
-    for (const n of kin.notes) if (!notes.some((x) => x.kind === n.kind && x.about === n.about && x.text === n.text)) notes.push(n);
+    for (const n of kin.notes) {
+      // One father, and two reasons to leave a child out: one point that gives both.
+      const had = notes.find((x) => noteKey(x) === noteKey(n));
+      if (!had) notes.push(n);
+      else if (n.kind === "paternity" && !had.text.includes(n.text)) Object.assign(had, { text: `${had.text} ${n.text}`, get: `${had.get} ${n.get}`, seen: `${had.seen},${n.seen}` });
+    }
   }
 
   const last: { person: Id; share: Frac }[] = [], today = day(on ?? new Date().toISOString().slice(0, 10)), told = new Set<string>();
@@ -96,22 +101,22 @@ export function settle(given: File, { dates, without, law, on, swap, deedDays }:
     if (p.life === "dead") open.push({ person: id, share, why: `${p.name} has died, but we don't know when.`, need: `Add the date ${p.name} died. A year is enough to start.` });
     else {
       last.push({ person: id, share });
-      if (p.life === "unknown") notes.push({ kind: "alive", about: id, text: `Nobody has said whether ${p.name} is alive. We count them as living.`, get: `Ask the family, or look for a death record for ${p.name}.` });
-      if (p.born && range(p.born).hi > today - 18 * 365.25) notes.push({ kind: "minor", about: id, text: `${p.name} may be under 18. A child can't sign a deed.`, get: "Ask the court about a guardian or conservator before closing." });
+      if (p.life === "unknown") notes.push({ kind: "alive", about: id, text: `Nobody has said whether ${p.name} is alive. We count them as living.`, get: `Ask the family, or look for a death record for ${p.name}.`, seen: "" });
+      if (p.born && range(p.born).hi > today - 18 * 365.25) notes.push({ kind: "minor", about: id, text: `${p.name} may be under 18. A child can't sign a deed.`, get: "Ask the court about a guardian or conservator before closing.", seen: p.born });
     }
   }
   last.sort((a, b) => cmp(b.share, a.share) || (name(a.person) < name(b.person) ? -1 : 1));
   const now = totals({ owners: last, open });
   // A try-out only needs the shares, so it does not start more try-outs.
-  for (const { kind, about, text, get, seen, other } of without || dates || swap || deedDays ? [] : points) {
+  for (const { kind, about, deeds, text, get, seen, other } of without || dates || swap || deedDays ? [] : points) {
     // Both results, so that somebody with an older paper sees which one it shows. Only the people whose share differs.
     const was = other ? totals(settle(given, { law, on, swap: about })) : now, ids = [...new Set([...now.keys(), ...was.keys()])].filter((k) => !same(now.get(k) ?? zero, was.get(k) ?? zero));
     const tell = (m: Map<string, Frac>) => ids.map((k) => { const f = m.get(k), stopped = k.startsWith("open:"); return `${stopped ? `${name(k.slice(5))}, not settled,` : name(k)} ${f ? show(f) : "nothing"}`; }).join(", ");
     const more = kind === "first" ? (ids.length ? ` That gives: ${tell(now)}. In the order they were typed it would be: ${tell(was)}.` : " The shares today are the same in the order they were typed, but the deeds would move other amounts.")
       : ids.length && ids.length <= 6 ? ` That gives: ${tell(now)}. If each person received before giving, it would be: ${tell(was)}.` : "";
-    notes.push({ kind: `${kind}-${stamp(seen + ids.map((k) => `${k} ${show(now.get(k) ?? zero)} ${show(was.get(k) ?? zero)}`).join())}`, about, text: text + more, get });
+    notes.push({ kind, about, text: text + more, get, seen: `${stamp(seen + ids.map((k) => `${k} ${show(now.get(k) ?? zero)} ${show(was.get(k) ?? zero)}`).join())} ${deeds.join(" ")}` });
   }
-  return { owners: last, open, life, steps, used: [...used], notes: notes.filter((n) => { const k = `${n.kind}:${n.about}`; return !told.has(k) && !!told.add(k); }), trouble };
+  return { owners: last, open, life, steps, used: [...used], notes: notes.filter((n) => { const k = noteKey(n); return !told.has(k) && !!told.add(k); }), trouble };
 }
 /** Everyone's share after the last step, with stopped shares under the person whose death stopped them. */
 export const totals = (s: Pick<Settled, "owners" | "open">) => new Map<string, Frac>([...s.owners.map((o) => [o.person, o.share] as const), ...s.open.map((o) => [`open:${o.person}`, o.share] as const)]);

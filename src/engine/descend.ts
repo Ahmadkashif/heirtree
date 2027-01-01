@@ -36,7 +36,7 @@ function run(k: Kin): Descent {
     if (sc) {
       const part = version.id === "sc1945" && kids.length > 1 ? third : half;
       say(`${show(part)} to the ${w}, ${k.name(s.id)}.`); kidWords(sub(one, part));
-      if (version.id === "sc1945" && k.people.get(s.id)!.sex === "f" && k.people.get(s.id)!.life !== "dead" && iso(k.at) < "1984-05-22") k.note("dower", s.id, `For deaths before May 22, 1984, ${k.name(s.id)} could ask for dower, the use of 1/3 for life, in place of an inheritance.`, `Search the court file for a dower claim by ${k.name(s.id)}.`);
+      if (version.id === "sc1945" && k.people.get(s.id)!.sex === "f" && k.people.get(s.id)!.life !== "dead" && iso(k.at) < "1984-05-22") k.note("dower", s.id, `${dead.name} died before May 22, 1984, so ${k.name(s.id)} could ask for dower, the use of 1/3 of the share for life, in place of an inheritance.`, `Search the court file on ${dead.name}'s death for a dower claim by ${k.name(s.id)}.`, wedding(k, s), dead.id);
       return done([...wed(part), ...rest(sub(one, part), kids, "child")]);
     }
     if (version.id === "va1923" || version.id === "va1956") { say(`The land goes to the children. The ${w}, ${k.name(s.id)}, has the use of 1/3 for life.`); kidWords(one); return done(rest(one, kids, "child"), { holder: s.id, part: third }); }
@@ -47,7 +47,7 @@ function run(k: Kin): Descent {
       if (!other.length) { say(`All to the ${w}, ${k.name(s.id)}, because every child is also a child of ${k.name(s.id)}.`); return done(wed(one)); }
       say(`${k.name(other[0].id)} is not a child of the ${w}, ${k.name(s.id)}, so the land is divided.`);
     }
-    if (version.id !== "va1991") k.note("dower", s.id, `The ${w}'s 1/3 was ${k.people.get(s.id)!.sex === "f" ? "dower" : "curtesy"}, which could be given up or barred.`, `Search for a release signed by ${k.name(s.id)}.`);
+    if (version.id !== "va1991") k.note("dower", s.id, `${k.name(s.id)}'s 1/3 after ${dead.name}'s death was ${k.people.get(s.id)!.sex === "f" ? "dower" : "curtesy"}, which could be given up or barred.`, `Search for a release signed by ${k.name(s.id)}.`, wedding(k, s), dead.id);
     say(`1/3 to the ${w}, ${k.name(s.id)}.`); kidWords(sub(one, third));
     return done([...wed(third), ...rest(sub(one, third), kids, "child")]);
   }
@@ -60,7 +60,7 @@ function run(k: Kin): Descent {
   const lifeWords = () => { if (s) say(`The ${word(k, s)}, ${k.name(s.id)}, has the use of all of it for life.`); };
 
   const mum = k.parents(dead.id), up = mum.filter((p) => k.alive(p.id));
-  if (mum.length === 1) k.note("parent", dead.id, `Only one parent is entered for ${dead.name}.`, "Add the other parent, or the reason there is none.");
+  if (mum.length === 1) k.note("parent", dead.id, `Only one parent is entered for ${dead.name}.`, "Add the other parent, or the reason there is none.", mum[0].id);
   if (up.length) { say(`All to the ${up.length === 2 ? "parents, equally" : "parent still alive"}.`); lifeWords(); return done(label(k.divide(up, one, mode), "parent"), life); }
 
   const sibs = k.siblings(dead.id).filter((x) => k.live(x, false));
@@ -76,11 +76,13 @@ function run(k: Kin): Descent {
   // Further kin: half to each parent's side, and all to one side when the other has nobody.
   const sides = mum.map((p) => ({ p, got: side(k, p, mode, say) })), found = sides.filter((x) => x.got);
   if (!found.length) throw new Stuck(`Nobody is entered who could take from ${dead.name}.`, NOBODY);
-  if (found.length < 2) k.note("side", dead.id, `Nobody is entered on ${mum.length === 2 ? `${k.name(sides.find((x) => !x.got)!.p.id)}'s side` : "one side"} of ${dead.name}'s family, so the other side takes everything.`, "Get a statement that nobody on that side was alive, or add them.");
+  if (found.length < 2) k.note("side", dead.id, `Nobody is entered on ${mum.length === 2 ? `${k.name(sides.find((x) => !x.got)!.p.id)}'s side` : "one side"} of ${dead.name}'s family, so the other side takes everything.`, "Get a statement that nobody on that side was alive, or add them.", `${mum.map((p) => p.id).sort().join(" ")}, none: ${sides.filter((x) => !x.got).map((x) => x.p.id).sort().join(" ")}`);
   else say("Half to each parent's side of the family.");
   return done(found.flatMap((x) => x.got!(found.length === 2 ? half : one)));
 }
 
+/** What a dower or curtesy right rests on. */
+const wedding = (k: Kin, { id, marriage: m }: Spouse) => `${k.version.state} ${k.dead.died} ${id} ${m.from || "?"} ${m.end} ${m.to || "?"} ${k.people.get(id)!.life === "dead" ? "dead" : "alive"}`;
 const word = (k: Kin, s: Spouse) => ({ f: "wife", m: "husband", "": "husband or wife" })[k.people.get(s.id)!.sex];
 /** In Virginia a half brother or sister takes half as much as a whole one. */
 function weigh(all: (Stock & { blood: "whole" | "half" })[], say: (t: string) => void): Stock[] {
@@ -123,7 +125,7 @@ function old(k: Kin, s: Spouse | null, words: string[], done: (t: Taker[]) => De
     return done([...start, ...split(whole, "brother or sister")]);
   }
   if (halves.length) {
-    if (!whole.length) k.note("clause4", dead.id, "Only half brothers and sisters were alive. The clause we read speaks of half brothers and sisters together with a whole brother's or sister's children, and we apply it to this family too.", "Have an attorney confirm this step.");
+    if (!whole.length) k.note("clause4", dead.id, "Only half brothers and sisters were alive. The clause we read speaks of half brothers and sisters together with a whole brother's or sister's children, and we apply it to this family too.", "Have an attorney confirm this step.", k.version.id);
     words.push(`${s ? "The other half" : "All"} in equal shares to the half brothers and sisters${whole.length ? ", and the children of each whole brother or sister together take one such share" : ""}.`);
     return done([...start, ...split([...halves, ...whole], "brother or sister")]);
   }

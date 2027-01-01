@@ -17,4 +17,4 @@ export function Strips({ d, s, tint }: { d: Doc; s: Settled; tint: Map<string, n
 export const stateWord: Record<Gap["state"], string> = { missing: "No paper", check: "To check", accepted: "Accepted", backed: "Has a paper" };
 export const Mark = ({ state }: { state: Gap["state"] }) => <span className={`mark ${state}`}>{stateWord[state]}</span>;
 /** Adds one fact to a paper that is already there, or makes a new one. */
-export const backWith = (d: Doc, fact: string, paper: string) => ({ ...d, papers: d.papers.map((p) => (p.id === paper ? { ...p, facts: [...new Set([...p.facts, fact])] } : p)) });
+export const backWith = (d: Doc, { key, seen }: Gap, paper: string) => ({ ...d, papers: d.papers.map((p) => (p.id === paper ? { ...p, facts: [...new Set([...p.facts, key])], seen: { ...p.seen, [key]: seen } } : p)) });

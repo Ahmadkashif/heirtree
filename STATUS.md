@@ -24,7 +24,7 @@ Heirtree, first version. Checked December 31, 2026. Port 5207.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 304 unit and API tests pass. 22 browser runs pass (11 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 331 unit and API tests pass. 24 browser runs pass (12 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
 - The website's two scenes are tested at every slider year and every family a visitor can pick. The three sliders of the home page are also tested together on a grid, not at every combination.
 - Lighthouse on a phone profile, on a busy machine: home page performance 99, 94 and 95; Virginia page 98; How it works 98. Accessibility, best practices and search 100 on all.
 - Home page: 257 KB in all before pictures, 305 KB with them.
@@ -40,10 +40,19 @@ Deeds with the same date counted in the order they were typed, without a word ab
 - The point is on Proof and on every paper until a named person marks it as checked. The mark belongs to the deeds, their order and the shares it was set for. When one of them changes, it no longer counts (`tests/unit/engine.test.ts`, "deeds with the same written date", and `tests/unit/print.test.ts`).
 - A deed with only a year or month gets a point to check when another deed or a death could fall on the other side of it and change a share. No order changes there. It is on Proof and in the list of missing proofs, like the point for a death known only by its year (`tests/unit/engine.test.ts`, "a deed known only by its year or month").
 
+A mark or a paper went on counting when the facts under it changed. Now:
+
+- Each mark and each link from a paper keeps the facts it was given for: a date, how a birth is entered, the children and marriages of a person. It counts while they are the same. A corrected name changes nothing. No database change was needed (`tests/unit/marks.test.ts` has every kind of mark).
+- When they change, the point is open again and says who checked it and when. If a paper stood behind it, someone confirms that the paper shows the new facts. Undo makes the mark count again.
+- Files from before the update are tested with one that the older version saved, also from a page that was open during the update (`tests/api/marks.test.ts`).
+- The family's page asks again for a fact that was accepted without a paper. It does not ask for a paper the office has.
+- A widow of two husbands who both owned land had one dower point. She now has two. The same goes for the 120 hours, a child born after the death, an adoption and half blood: one point for each pair of people.
+
 ## Not done, and limits
 
 - **A deed with only a year or month** is placed in the middle of it. The point to check for it goes away only when the full date is added.
-- **Other marks** stay as they are when the file changes, such as one on a dower right.
+- **Marks and papers from before January 1, 2027** held no record of what they were given for. They count for what the file said at the update. A mark on a point that was gone by then counts for nothing if the point comes back.
+- **What never opens a mark again:** a name, a place, a note or a scan, and a share that changes somewhere else. Three things rest on nothing that can be entered in another way: "left no will", "nobody has said whether they are alive" and a deed.
 - **No attorney has checked the rules table.** We read the acts and opinions ourselves. For old versions we often read the law as a court quoted it, because the old codes are not online in full.
 - **Two states only.** South Carolina from May 14, 1945 and Virginia from March 29, 1923.
 - **Left out of the rules:** stepchildren in South Carolina, land that goes to the state, elective shares, creditors' claims, and Virginia's old rule for land a minor had from a parent. The last one stops the share and asks for an attorney's answer.

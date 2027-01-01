@@ -10,6 +10,8 @@ export type Stock = { id: Id; weight: number; path: Fact[] };
 /** "stirpes": divide at the children and keep to the branches. "nearest": divide where someone is alive, at every level (South Carolina). "first": the same, but only for the first division (Virginia). */
 export type Mode = "stirpes" | "nearest" | "first";
 
+/** The name a mark for this point is kept under. */
+export const noteKey = (n: Pick<Note, "kind" | "about" | "other">) => `note:${n.kind}:${(n.kind === "blood" ? [n.about, n.other!].sort() : n.other ? [n.about, n.other] : [n.about]).join(":")}`;
 /** The chosen day for each death that is only known by its month or year. */
 export type Dates = Map<Id, number>;
 export const dayOf = (p: Person, dates?: Dates) => (p.died ? dates?.get(p.id) ?? middle(p.died) : null);
@@ -29,20 +31,21 @@ export class Kin {
   noWait = false;
   constructor(file: File, dead: Person, at: number, version: Version, people: Map<Id, Person>, dates?: Dates) { this.file = file; this.dead = dead; this.at = at; this.version = version; this.people = people; this.dates = dates; }
   name = (id: Id) => this.people.get(id)?.name ?? "someone";
-  note(kind: string, about: Id, text: string, get: string) { if (!this.notes.some((n) => n.kind === kind && n.about === about)) this.notes.push({ kind, about, text, get }); }
+  /** `seen`: what the point rests on. A mark stops counting when it changes. Names are left out, so a corrected name changes nothing. */
+  note(kind: string, about: Id, text: string, get: string, seen: string, other?: Id) { const n: Note = { kind, about, other, text, get, seen }, key = noteKey(n); if (!this.notes.some((x) => noteKey(x) === key)) this.notes.push(n); }
 
   /** Did this person outlive the one who died, in the way the law of that day asks? */
   alive(id: Id): boolean {
     const p = this.people.get(id)!;
-    if (p.life !== "dead") { if (p.life === "unknown") this.note("alive", id, `Nobody has said whether ${p.name} is alive. We count them as living.`, `Ask the family, or look for a death record for ${p.name}.`); return true; }
+    if (p.life !== "dead") { if (p.life === "unknown") this.note("alive", id, `Nobody has said whether ${p.name} is alive. We count them as living.`, `Ask the family, or look for a death record for ${p.name}.`, ""); return true; }
     this.used.add(`death:${id}`);
     if (!p.died) throw new Stuck(`We don't know when ${p.name} died, so we can't tell whether ${p.name} outlived ${this.dead.name}.`, `Add the date ${p.name} died. A year is enough to start.`);
     const gap = dayOf(p, this.dates)! - this.at, wait = this.noWait ? 0 : outlive(this.version.state, this.at);
     const sure = exact(p.died) && exact(this.dead.died);
     if (gap === 0 && (!sure || !wait)) throw new Stuck(`${p.name} and ${this.dead.name} both died ${on(sure ? p.died : p.died.length > this.dead.died.length ? this.dead.died : p.died)}, so we can't tell who died first.`, `Add fuller dates, or record an attorney's answer for ${this.dead.name}.`);
     if (sure && wait && gap >= 0 && gap <= wait) {
-      if (gap < wait) { this.note("hours", id, `${p.name} died ${gap === 0 ? "the same day as" : `${gap} day${gap === 1 ? "" : "s"} after`} ${this.dead.name}. The law asks an heir to outlive by 120 hours, so ${p.name} is counted as having died first.`, "Get both death certificates, with the times."); return false; }
-      this.note("hours", id, `${p.name} died 5 days after ${this.dead.name}. The law asks for 120 hours, so the time of day decides. We count ${p.name} as having outlived.`, "Get both death certificates, with the times.");
+      if (gap < wait) { this.note("hours", id, `${p.name} died ${gap === 0 ? "the same day as" : `${gap} day${gap === 1 ? "" : "s"} after`} ${this.dead.name}. The law asks an heir to outlive by 120 hours, so ${p.name} is counted as having died first.`, "Get both death certificates, with the times.", `${p.died} ${this.dead.died}`, this.dead.id); return false; }
+      this.note("hours", id, `${p.name} died 5 days after ${this.dead.name}. The law asks for 120 hours, so the time of day decides. We count ${p.name} as having outlived.`, "Get both death certificates, with the times.", `${p.died} ${this.dead.died}`, this.dead.id);
     }
     return gap > 0;
   }
@@ -52,7 +55,7 @@ export class Kin {
     const sc = this.version.state === "SC", child = this.name(b.child), parent = this.people.get(b.parent)!;
     const own = indexOf(this.file.births).all.get(b.child) ?? [], away = own.find((x) => x.how === "adopted" && x.parent !== b.parent);
     if (b.how === "adopted") {
-      if (iso(this.at) < (sc ? "1987-07-01" : "1942-07-01")) this.note("adoption", b.child, `${child} was adopted, and the law of this date had its own rule for adopted children. We count ${child} as a child of ${parent.name}.`, "Get the adoption decree, and have an attorney check the rule for its date.");
+      if (iso(this.at) < (sc ? "1987-07-01" : "1942-07-01")) this.note("adoption", b.child, `${child} was adopted, and the law on the day ${this.dead.name} died had its own rule for adopted children. We count ${child} as a child of ${parent.name}.`, "Get the adoption decree, and have an attorney check the rule for its date.", `${this.version.state} ${this.dead.died} ${own.filter((x) => x.how === "adopted").map((x) => x.parent).sort().join(" ")}`, this.dead.id);
       return true;
     }
     if (away && !this.file.marriages.some((m) => (m.a === b.parent && m.b === away.parent) || (m.b === b.parent && m.a === away.parent)) && !own.some((x) => x.parent === b.parent && x.how === "adopted")) {
@@ -61,8 +64,8 @@ export class Kin {
     }
     if (b.how === "unmarried" && parent.sex !== "f") {
       const last = sc ? "1977-04-26" : "1978-06-30";
-      if (iso(this.at) <= last) { this.note("paternity", b.id, `${child}'s parents were not married. For deaths up to ${long(last)}, ${sc ? "South Carolina" : "Virginia"} let such a child inherit through the mother only.`, `Check whether ${parent.name} and ${child}'s mother ever married, even after the birth.`); return false; }
-      if (b.paternity !== "proved") { if (b.paternity === "unknown") this.note("paternity", b.id, `${child}'s parents were not married, and nothing yet proves ${parent.name} is the father. ${child} is left out until it is proved.`, sc ? "Look for a marriage ceremony, even a void one, or a court finding of paternity begun in time." : "Look for a marriage ceremony, even a void one, or clear and convincing proof of paternity."); return false; }
+      if (iso(this.at) <= last) { this.note("paternity", b.id, `${child}'s parents were not married. For deaths up to ${long(last)}, ${sc ? "South Carolina" : "Virginia"} let such a child inherit through the mother only.`, `Check whether ${parent.name} and ${child}'s mother ever married, even after the birth.`, `${this.version.state} law`); return false; }
+      if (b.paternity !== "proved") { if (b.paternity === "unknown") this.note("paternity", b.id, `${child}'s parents were not married, and nothing yet proves ${parent.name} is the father. ${child} is left out until it is proved.`, sc ? "Look for a marriage ceremony, even a void one, or a court finding of paternity begun in time." : "Look for a marriage ceremony, even a void one, or clear and convincing proof of paternity.", `${this.version.state} proof`); return false; }
     }
     return true;
   }
@@ -74,7 +77,7 @@ export class Kin {
     if (b <= this.at) return false;
     if (b > this.at + 304) return true;
     const ok = issue || this.version.state === "VA";
-    this.note("afterborn", id, `${this.name(id)} was born after ${this.dead.name} died. ${ok ? "We count a child who was already on the way." : "Only the dead person's own descendants may be born later, so they are left out."}`, "Get the birth certificate.");
+    this.note("afterborn", id, `${this.name(id)} was born after ${this.dead.name} died. ${ok ? "We count a child who was already on the way." : "Only the dead person's own descendants may be born later, so they are left out."}`, "Get the birth certificate.", `${born} ${this.dead.died} ${ok ? "in" : "out"}`, this.dead.id);
     return !ok;
   }
   children(parent: Id, path: Fact[], weight = 1, issue = true): Stock[] {
@@ -83,7 +86,7 @@ export class Kin {
   }
   parents(child: Id, path: Fact[] = []): Stock[] {
     return (indexOf(this.file.births).up.get(child) ?? []).filter((b) => this.counts(b)).map((b) => {
-      if (b.how === "unmarried" && this.people.get(b.parent)!.sex !== "f") this.note("father", b.id, `${this.name(b.parent)} was not married to ${this.name(child)}'s mother. The father's side takes only if he openly treated ${this.name(child)} as his child and did not refuse support.`, "Get a statement from someone who knew them.");
+      if (b.how === "unmarried" && this.people.get(b.parent)!.sex !== "f") this.note("father", b.id, `${this.name(b.parent)} was not married to ${this.name(child)}'s mother. The father's side takes only if he openly treated ${this.name(child)} as his child and did not refuse support.`, "Get a statement from someone who knew them.", b.how);
       return { id: b.parent, weight: 1, path: [...path, `birth:${b.id}`] };
     });
   }
@@ -120,7 +123,7 @@ export class Kin {
     const pa = this.parents(a).map((x) => x.id), pb = this.parents(b).map((x) => x.id), both = pa.filter((x) => pb.includes(x)).length;
     if (both >= 2) return "whole";
     if (pa.length >= 2 && pb.length >= 2) return "half";
-    this.note("blood", b, `Only one parent is entered for ${pa.length < 2 ? this.name(a) : this.name(b)}, so we can't tell a half brother or sister from a whole one. We count ${this.name(b)} as whole.`, "Add the other parent.");
+    this.note("blood", b, `Only one parent is entered for ${pa.length < 2 ? this.name(a) : this.name(b)}, so we can't tell a half brother or sister from a whole one. We count ${this.name(b)} as a whole brother or sister of ${this.name(a)}.`, "Add the other parent.", [[a, pa], [b, pb]].map(([x, l]) => `${x}:${[...l].sort()}`).sort().join(" "), a);
     return "whole";
   }
   siblings(of: Id, path: Fact[] = []): (Stock & { blood: "whole" | "half" })[] {

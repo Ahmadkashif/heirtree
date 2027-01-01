@@ -30,9 +30,9 @@ function amounts(deeds: Deed[], holds: ReadonlyMap<Id, Frac>): Map<Id, Frac> {
   return out;
 }
 
-/** `seen` is all that a person looks at when they check the point: the deeds, their order and what each one moves. `other`: another order is worth showing beside ours. */
-export type Point = { kind: "order" | "first"; about: Id; text: string; get: string; seen: string; other: boolean };
-/** A short name for a text. A mark is kept under it, so it stops counting when the text changes. */
+/** `deeds`: everyone in the group. `seen` is all that a person looks at when they check the point: the deeds, their order and what each one moves. `other`: another order is worth showing beside ours. */
+export type Point = { kind: "order" | "first"; about: Id; deeds: Id[]; text: string; get: string; seen: string; other: boolean };
+/** A short name for a text. A mark keeps it, so it stops counting when the text changes. */
 export function stamp(s: string) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h.toString(36); }
 
 /**
@@ -56,10 +56,10 @@ export function inOrder(deeds: Deed[], holds: ReadonlyMap<Id, Frac>, name: (id: 
     const put = (l: Deed[]) => { const slots = typed.map((d) => deeds.indexOf(d)); l.forEach((d, i) => { out[slots[i]] = d; }); };
     if (split || (!clear && clash(passes))) {
       if (differ && about === swap) put(received!);
-      points.push({ kind: "order", about, other: differ, text: `The order of the ${typed.length} deeds dated ${long(date)} decides the shares. We follow them as they were typed: ${tell(typed)}.`, get: exact(date) ? "Check the order against the recorded times or numbers. If it is wrong, remove these deeds and add them again in the right order." : "Get the full dates, or check the order against the recorded times or numbers. To correct it, remove these deeds and add them again.", seen: seen(typed, was) });
+      points.push({ kind: "order", about, deeds: typed.map((d) => d.id), other: differ, text: `The order of the ${typed.length} deeds dated ${long(date)} decides the shares. We follow them as they were typed: ${tell(typed)}.`, get: exact(date) ? "Check the order against the recorded times or numbers. If it is wrong, remove these deeds and add them again in the right order." : "Get the full dates, or check the order against the recorded times or numbers. To correct it, remove these deeds and add them again.", seen: seen(typed, was) });
     } else if (differ) {
       if (about !== swap) put(received!);
-      points.push({ kind: "first", about, other: true, text: `We follow the ${typed.length} deeds dated ${long(date)} so that each person receives before giving: ${tell(received!)}.`, get: "Check the order against the recorded times or numbers. If someone did give first, a deed or a death before that day is missing here.", seen: seen(received!, is) + seen(typed, was) });
+      points.push({ kind: "first", about, deeds: typed.map((d) => d.id), other: true, text: `We follow the ${typed.length} deeds dated ${long(date)} so that each person receives before giving: ${tell(received!)}.`, get: "Check the order against the recorded times or numbers. If someone did give first, a deed or a death before that day is missing here.", seen: seen(received!, is) + seen(typed, was) });
     }
   }
   return { deeds: out, points };

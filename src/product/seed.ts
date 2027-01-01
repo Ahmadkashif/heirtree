@@ -44,7 +44,7 @@ export function lot14(): Doc {
     { id: "p5", name: "Pell family Bible, births page", where: "Photographs from Dora Finch", facts: births(["ezra", "lettie", "samuel", "nell"]) },
     { id: "p6", name: "Birth certificates and obituaries naming children", where: "Folder 4", facts: births(["ruth", "amos", "leon", "carol", "isaac", "vera", "tess"]) },
     { id: "p7", name: "Marriage records", where: "Sample County marriage books", facts: ["marriage:m1", "marriage:m2", "marriage:m4", "marriage:m5", "marriage:m6"] },
-  ], accepted: { "note:dower:opal": { by: "Lee Sample, attorney (made up)", reason: "Read the 1983 estate file. Opal Pell never asked for dower.", on: "2026-11-20" } } });
+  ], accepted: { "note:dower:opal:samuel": { by: "Lee Sample, attorney (made up)", reason: "Read the 1983 estate file. Opal Pell never asked for dower.", on: "2026-11-20" } } });
 }
 /** A made-up Virginia farm where one share stops at a will, and a widow had the use of a third for life. */
 export const farm = (): Doc => readDoc({
