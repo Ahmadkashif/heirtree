@@ -3,15 +3,17 @@ import { day, exact, iso, long, middle, range } from "./dates.ts";
 import { add, cmp, type Frac, mul, one, read, same, show, sub, sum, zero } from "./fraction.ts";
 import { descend, scale } from "./descend.ts";
 import { type Dates, dayOf, Kin, Stuck } from "./kin.ts";
+import { inOrder, partOf, type Point, stamp } from "./order.ts";
 import { spanOf, states, versionFor, versions } from "./rules.ts";
 import type { Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
 
 /** `law: "today"` uses the newest rule for every death. That is wrong, and is here to measure how wrong. */
+/** `swap` takes the other order for the deeds of one point to check. */
 /** `on` is the day it is for the reader, such as "2027-01-14". It only matters for who may still be a child. */
-export function settle(given: File, { dates, without, law, on }: { dates?: Dates; without?: Fact; law?: "today"; on?: string } = {}): Settled {
+export function settle(given: File, { dates, without, law, on, swap }: { dates?: Dates; without?: Fact; law?: "today"; on?: string; swap?: Id } = {}): Settled {
   const file: File = without ? { ...given, marriages: given.marriages.filter((m) => `marriage:${m.id}` !== without), births: given.births.filter((b) => `birth:${b.id}` !== without) } : given;
   const people = new Map(file.people.map((p) => [p.id, p])), name = (id: Id) => people.get(id)?.name ?? "someone";
-  const holds = new Map<Id, Frac>(), fromParent = new Set<Id>(), used = new Set<Fact>(), notes: Note[] = [], open: Open[] = [], life: LifeEstate[] = [], steps: Step[] = [], trouble: string[] = [];
+  const holds = new Map<Id, Frac>(), fromParent = new Set<Id>(), used = new Set<Fact>(), notes: Note[] = [], open: Open[] = [], life: LifeEstate[] = [], steps: Step[] = [], trouble: string[] = [], points: Point[] = [];
   const give = (id: Id, f: Frac) => holds.set(id, add(holds.get(id) ?? zero, f));
   const owners = file.owners.filter((o) => people.has(o.person) && read(o.share));
   for (const o of owners) give(o.person, read(o.share)!);
@@ -24,9 +26,17 @@ export function settle(given: File, { dates, without, law, on }: { dates?: Dates
     ...file.people.filter((p) => p.life === "dead" && p.died).map((p) => ({ at: dayOf(p, dates)!, deed: null, dead: p, order: 1 })),
   ].sort((a, b) => a.at - b.at || a.order - b.order);
 
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
     if (e.deed) {
-      const d = e.deed, had = holds.get(d.from) ?? zero, part = d.part === "all" ? one : read(d.part);
+      // The first deed of a day: put those with the same written date in order.
+      if (!events[i - 1]?.deed || events[i - 1].at !== e.at) {
+        const day = events.slice(i).filter((x) => x.deed && x.at === e.at);
+        for (const date of new Set(day.map((x) => x.deed!.date))) {
+          const these = day.filter((x) => x.deed!.date === date), put = these.length > 1 ? inOrder(these.map((x) => x.deed!), holds, name, swap) : null;
+          if (put) { these.forEach((x, k) => { x.deed = put.deeds[k]; }); points.push(...put.points); }
+        }
+      }
+      const d = e.deed, had = holds.get(d.from) ?? zero, part = partOf(d);
       if (!part || cmp(had, zero) === 0 || !people.has(d.to)) { notes.push({ kind: "deed", about: d.id, text: `${name(d.from)} signed a deed dated ${long(d.date)}, but held no share on that day.`, get: "Check the date of the deed, and whether an earlier death or deed is missing." }); continue; }
       const moved = mul(had, part);
       holds.set(d.from, sub(had, moved)); give(d.to, moved); used.add(`deed:${d.id}`);
@@ -90,10 +100,20 @@ export function settle(given: File, { dates, without, law, on }: { dates?: Dates
     }
   }
   last.sort((a, b) => cmp(b.share, a.share) || (name(a.person) < name(b.person) ? -1 : 1));
+  const now = totals({ owners: last, open });
+  // A try-out only needs the shares, so it does not start more try-outs.
+  for (const { kind, about, text, get, seen, other } of without || dates || swap ? [] : points) {
+    // Both results, so that somebody with an older paper sees which one it shows. Only the people whose share differs.
+    const was = other ? totals(settle(given, { law, on, swap: about })) : now, ids = [...new Set([...now.keys(), ...was.keys()])].filter((k) => !same(now.get(k) ?? zero, was.get(k) ?? zero));
+    const tell = (m: Map<string, Frac>) => ids.map((k) => { const f = m.get(k), stopped = k.startsWith("open:"); return `${stopped ? `${name(k.slice(5))}, not settled,` : name(k)} ${f ? show(f) : "nothing"}`; }).join(", ");
+    const more = kind === "first" ? (ids.length ? ` That gives: ${tell(now)}. In the order they were typed it would be: ${tell(was)}.` : " The shares today are the same in the order they were typed, but the deeds would move other amounts.")
+      : ids.length && ids.length <= 6 ? ` That gives: ${tell(now)}. If each person received before giving, it would be: ${tell(was)}.` : "";
+    notes.push({ kind: `${kind}-${stamp(seen + ids.map((k) => `${k} ${show(now.get(k) ?? zero)} ${show(was.get(k) ?? zero)}`).join())}`, about, text: text + more, get });
+  }
   return { owners: last, open, life, steps, used: [...used], notes: notes.filter((n) => { const k = `${n.kind}:${n.about}`; return !told.has(k) && !!told.add(k); }), trouble };
 }
 /** Everyone's share after the last step, with stopped shares under the person whose death stopped them. */
-export const totals = (s: Settled) => new Map<string, Frac>([...s.owners.map((o) => [o.person, o.share] as const), ...s.open.map((o) => [`open:${o.person}`, o.share] as const)]);
+export const totals = (s: Pick<Settled, "owners" | "open">) => new Map<string, Frac>([...s.owners.map((o) => [o.person, o.share] as const), ...s.open.map((o) => [`open:${o.person}`, o.share] as const)]);
 /** How much of the land changes hands between two answers. */
 export function moved(a: Settled, b: Settled): Frac {
   const x = totals(a), y = totals(b);

@@ -24,15 +24,25 @@ Heirtree, first version. Checked December 31, 2026. Port 5207.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 288 unit and API tests pass. 20 browser runs pass (10 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 299 unit and API tests pass. 22 browser runs pass (11 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
 - The website's two scenes are tested at every slider year and every family a visitor can pick. The three sliders of the home page are also tested together on a grid, not at every combination.
 - Lighthouse on a phone profile, on a busy machine: home page performance 99, 94 and 95; Virginia page 98; How it works 98. Accessibility, best practices and search 100 on all.
 - Home page: 257 KB in all before pictures, 305 KB with them.
 - `docker compose up --build` starts, answers its health check, opens the sample and prints an affidavit.
 - `npm audit`: no known problems.
 
+## Fixed on January 1, 2027
+
+Deeds with the same date counted in the order they were typed, without a word about it. Now:
+
+- On one exact day each person receives before giving, but only when nobody who does both held a share before that day. Giving first would then move nothing. If the typed order gives other shares, the file gets a point to check that names both results. We keep no old results, so this point is also the sign for a file that was printed before.
+- In every other case, and for deeds with only a year or month, the typed order stays. A point to check says that the order decides the shares, and what "receive first" would give. Typing the deeds in the right order corrects it.
+- The point is on Proof and on every paper until a named person marks it as checked. The mark belongs to the deeds, their order and the shares it was set for. When one of them changes, it no longer counts (`tests/unit/engine.test.ts`, "deeds with the same written date", and `tests/unit/print.test.ts`).
+
 ## Not done, and limits
 
+- **A deed with only a year or month** is placed in the middle of it. Only deeds with the same written date are compared, so there is no point to check when another deed or a death in that year could come first.
+- **Other marks** stay as they are when the file changes, such as one on a dower right.
 - **No attorney has checked the rules table.** We read the acts and opinions ourselves. For old versions we often read the law as a court quoted it, because the old codes are not online in full.
 - **Two states only.** South Carolina from May 14, 1945 and Virginia from March 29, 1923.
 - **Left out of the rules:** stepchildren in South Carolina, land that goes to the state, elective shares, creditors' claims, and Virginia's old rule for land a minor had from a parent. The last one stops the share and asks for an attorney's answer.

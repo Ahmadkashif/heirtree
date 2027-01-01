@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type File, frac, one, same, settle, show, sum, versions } from "@/engine";
+import { type File, frac, gaps, one, same, settle, show, sum, versions } from "@/engine";
 import { Family } from "@/site/family";
 
 /** "wife 1/3, son 2/3", stopped shares as "?name". Every answer must account for the whole. */
@@ -142,6 +142,96 @@ describe("hard cases", () => {
     f.file.deeds.push({ id: "d1", date: "1990", from: "a", to: "buyer", part: "all", note: "" }, { id: "d2", date: "1999", from: "a", to: "buyer", part: "1/2", note: "" });
     expect(shares(f.file)).toBe("a 1/4, b 1/2, buyer 1/4");
     expect(settle(f.file).notes.map((n) => n.kind)).toContain("deed");
+  });
+  describe("deeds with the same written date", () => {
+    type D = [from: string, to: string, part?: string, date?: string];
+    /** Ann and Bo each got half in 1980. Cy, Di and Ed hold nothing until a deed. */
+    const on = (...l: D[]) => { const f = sc("1980-01-01").kids(["owner"], ["ann", "bo"]).p("cy").p("di").p("ed"); f.file.deeds.push(...l.map(([from, to, part = "all", date = "1990-03-12"], i) => ({ id: `d${i + 1}`, date, from, to, part, note: "" }))); return f.file; };
+    const notes = (file: File) => settle(file).notes.filter((n) => /^(order|first)-/.test(n.kind)).map((n) => `${n.kind.split("-")[0]} ${n.about}`);
+    test("a person gives after receiving, whatever was typed first", () => {
+      for (const l of [[["di", "ed"], ["cy", "di"], ["ann", "cy"]], [["cy", "di"], ["di", "ed"], ["ann", "cy"]], [["di", "ed"], ["ann", "cy"], ["cy", "di"]]] as D[][]) { expect(shares(on(...l))).toBe("bo 1/2, ed 1/2"); expect(notes(on(...l))).toEqual(["first d3"]); }
+      const s = settle(on(["cy", "di"], ["ann", "cy"])), n = s.notes.find((x) => x.kind.startsWith("first"))!;
+      expect(n.text).toBe("We follow the 2 deeds dated March 12, 1990 so that each person receives before giving: ann to cy, then cy to di. That gives: di 1/2, cy nothing. In the order they were typed it would be: di nothing, cy 1/2.");
+      expect(s.steps.filter((x) => x.kind === "deed").map((x) => x.person)).toEqual(["ann", "cy"]);
+      // Typed in that order already: nothing changes, so there is nothing to say.
+      expect(notes(on(["ann", "cy"], ["cy", "di"], ["di", "ed"]))).toEqual([]);
+      // Two people give to one before that one gives. Either of them can be first.
+      expect(shares(on(["cy", "di"], ["ann", "cy"], ["bo", "cy"]))).toBe("di all");
+    });
+    test("several results, or none: as typed, with a note", () => {
+      expect(shares(on(["ann", "cy", "1/2"], ["ann", "di"]))).toBe("bo 1/2, cy 1/4, di 1/4"); expect(shares(on(["ann", "di"], ["ann", "cy", "1/2"]))).toBe("bo 1/2, di 1/2");
+      const both = on(["ann", "cy", "1/2"], ["ann", "di"]); expect(notes(both)).toEqual(["order d2"]);
+      expect(settle(both).notes[0].text).toBe("The order of the 2 deeds dated March 12, 1990 decides the shares. We follow them as they were typed: ann to cy, then ann to di.");
+      // A circle has no order in which each receives first.
+      expect(shares(on(["ann", "bo"], ["bo", "ann"]))).toBe("ann all"); expect(shares(on(["bo", "ann"], ["ann", "bo"]))).toBe("bo all"); expect(notes(on(["ann", "bo"], ["bo", "ann"]))).toEqual(["order d2"]);
+    });
+    test("both results are the final ones, also after a later death", () => {
+      const f = on(["cy", "di"], ["ann", "cy"]); f.people.push({ ...f.people.find((p) => p.id === "cy")!, id: "kid", name: "kid" }); f.births.push({ id: "k", child: "kid", parent: "di", how: "married", paternity: "unknown" }); Object.assign(f.people.find((p) => p.id === "di")!, { life: "dead", died: "1999-01-01", sex: "f" });
+      expect(settle(f).notes.find((n) => n.kind.startsWith("first"))!.text).toContain("That gives: kid 1/2, cy nothing. In the order they were typed it would be: kid nothing, cy 1/2.");
+    });
+    test("a mark stops counting when the deeds, their order or the shares change", () => {
+      const key = (f: File) => { const n = settle(f).notes.find((x) => /^(order|first)-/.test(x.kind))!; return `note:${n.kind}:${n.about}`; }, state = (f: File, k: string) => gaps(f, settle(f), { papers: {}, accepted: { [k]: { by: "Lee", reason: "Read the index" } } }).filter((g) => /^note:(order|first)-/.test(g.key)).map((g) => g.state);
+      for (const l of [[["cy", "di"], ["ann", "cy"]], [["ann", "cy", "1/2"], ["ann", "di"]]] as D[][]) {
+        const f = on(...l), k = key(f); expect(state(f, k)).toEqual(["accepted"]);
+        // A new name or another person's death changes nothing here.
+        expect(state({ ...f, people: f.people.map((p) => (p.id === "ann" ? { ...p, name: "Anna" } : p.id === "bo" ? { ...p, life: "dead", died: "1999" } : p)) }, k)).toEqual(["accepted"]);
+        const one = f.deeds[0], two = f.deeds[1];
+        for (const deeds of [[{ ...one, part: "1/3" }, two], [one, { ...two, from: "bo", to: one.from }], [...f.deeds, { ...two, id: "d9", from: "di", to: "ed" }], [{ ...one, date: "1990-04-01" }, { ...two, date: "1990-04-01" }]]) expect(state({ ...f, deeds }, k), JSON.stringify(deeds)).toEqual(["check"]);
+        if (l[0][0] === "ann") expect(state({ ...f, deeds: [two, one] }, k)).toEqual(["check"]);
+        // Ann held more that day: a third child of the owner is taken out.
+        expect(state({ ...f, births: f.births.filter((b) => b.child !== "bo") }, k)).toEqual(["check"]);
+      }
+    });
+    test("sixty such days are worked out at once", () => {
+      const l: D[] = Array.from({ length: 60 }, (_, i) => `19${30 + i}-03-12`).flatMap((date, i) => (i % 2 ? [["ann", "cy", "1/2", date], ["di", "ann", "1/2", date]] : [["cy", "di", "1/2", date], ["ann", "cy", "1/2", date]]) as D[]), f = on(...l);
+      f.people.find((p) => p.id === "owner")!.died = "1929-11-01"; f.state = "VA";
+      const at = performance.now(); expect(notes(f).length).toBeGreaterThan(50); gaps(f, settle(f), { papers: {}, accepted: {} }); expect(performance.now() - at).toBeLessThan(5000);
+    });
+    test("no note when the order can't matter", () => {
+      for (const l of [[["ann", "cy"], ["bo", "di"]], [["ann", "cy"], ["bo", "cy"]], [["ann", "cy", "1/2"], ["ann", "cy", "1/3"]], [["cy", "di"], ["cy", "ed"]], [["cy", "di"], ["di", "cy"]]] as D[][]) expect(notes(on(...l)), JSON.stringify(l)).toEqual([]);
+      expect(notes(on(["cy", "di", "all", "1990-03-13"], ["ann", "cy"]))).toEqual([]);
+    });
+    test("only a year or a month: never put in another order, but the note is there", () => {
+      for (const date of ["1990", "1990-03"]) {
+        const back = on(["cy", "di", "all", date], ["ann", "cy", "all", date]);
+        expect(shares(back)).toBe("bo 1/2, cy 1/2"); expect(notes(back)).toEqual(["order d2"]);
+        expect(notes(on(["ann", "cy", "all", date], ["cy", "di", "all", date]))).toEqual(["order d2"]);
+        expect(notes(on(["ann", "cy", "all", date], ["bo", "di", "all", date]))).toEqual([]);
+      }
+    });
+    test("deeds that have nothing to do with each other are judged apart", () => {
+      const l = on(["cy", "di"], ["bo", "ed", "1/2"], ["ann", "cy"], ["bo", "owner", "1/2"]);
+      expect(notes(l).sort()).toEqual(["first d3", "order d4"]); expect(shares(l)).toContain("di 1/2"); expect(shares(l)).toContain("ed 1/4");
+    });
+    test("somebody who held a share before: both orders are possible, so as typed, with both results", () => {
+      const back = on(["bo", "di"], ["ann", "bo"]), right = on(["ann", "bo"], ["bo", "di"]);
+      expect(shares(back)).toBe("bo 1/2, di 1/2"); expect(notes(back)).toEqual(["order d2"]);
+      expect(settle(back).notes[0].text).toBe("The order of the 2 deeds dated March 12, 1990 decides the shares. We follow them as they were typed: bo to di, then ann to bo. That gives: bo 1/2, di 1/2. If each person received before giving, it would be: bo nothing, di all.");
+      // Typing them the other way round is all it takes to correct the order, and the point stays.
+      expect(shares(right)).toBe("di all"); expect(notes(right)).toEqual(["order d2"]); expect(settle(right).notes[0].text).toMatch(/ann to bo, then bo to di\.$/);
+      // One group with both kinds of people: Cy held nothing, Bo did.
+      const mixed = on(["cy", "di"], ["bo", "cy"], ["ann", "bo"]); expect(shares(mixed)).toBe("bo 1/2, cy 1/2"); expect(notes(mixed)).toEqual(["order d3"]);
+      // Held a share once, but sold it all before that day.
+      const sold = on(["bo", "ed", "all", "1985-01-01"], ["bo", "di"], ["ann", "bo"]); expect(shares(sold)).toBe("di 1/2, ed 1/2"); expect(notes(sold)).toEqual(["first d3"]);
+    });
+    test("random days: no order that changes the shares goes without a note", () => {
+      let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n, who = ["ann", "bo", "cy", "di", "ed"];
+      const orders = <T,>(l: T[]): T[][] => (l.length < 2 ? [l] : l.flatMap((x, i) => orders(l.filter((_, k) => k !== i)).map((r) => [x, ...r])));
+      const plain = (l: D[]) => shares(on(...l.map(([a, b, p], i) => [a, b, p, `1990-03-${10 + i}`] as D)));
+      const joined = (l: D[]) => { const in1 = [l[0]]; for (const x of in1) for (const y of l) if (!in1.includes(y) && (x[0] === y[0] || x[1] === y[0] || x[0] === y[1])) in1.push(y); return in1.length === l.length; };
+      const count = { first: 0, typed: 0, none: 0 };
+      for (let k = 0; k < 1000; k++) {
+        const date = rnd(4) ? "1990-03-12" : "1990", l: D[] = Array.from({ length: 2 + rnd(3) }, () => { const a = rnd(5); return [who[a], who[(a + 1 + rnd(4)) % 5], rnd(2) ? "all" : "1/2", date]; });
+        if (!joined(l)) continue;
+        // Ann and Bo held a share before that day. If one of them also receives on it, every order is possible.
+        const held = l.some((x) => ["ann", "bo"].includes(x[0]) && l.some((y) => y[1] === x[0])), fits = orders(l).filter((o) => o.every((x, i) => o.slice(i + 1).every((y) => y[1] !== x[0])));
+        const free = date === "1990" || held || !fits.length, results = new Set((free ? orders(l) : fits).map(plain)), file = on(...l), got = shares(file), told = notes(file), at = JSON.stringify(l);
+        if (results.size > 1) { expect(told.map((n) => n.split(" ")[0]), at).toEqual(["order"]); expect(got, at).toBe(plain(l)); count.typed++; continue; }
+        if (free) expect(got, at).toBe(plain(l)); else if (!told.some((n) => n.startsWith("order"))) expect(got, at).toBe([...results][0]);
+        if (got !== plain(l)) { expect(told.map((n) => n.split(" ")[0]), at).toEqual(["first"]); count.first++; } else if (!told.length) count.none++;
+      }
+      for (const n of Object.values(count)) expect(n).toBeGreaterThan(20);
+    });
   });
   test("two record owners, in common and with survivorship", () => {
     const f = () => { const x = new Family("SC").p("owner", "2001-01-01").p("wife", "2010-01-01").wed("owner", "wife").kids(["owner", "wife"], ["a"]).kids(["owner"], ["b"]); x.file.owners = [{ person: "owner", share: "1/2" }, { person: "wife", share: "1/2" }]; return x.file; };

@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { answer } from "@/product/answer";
 import { readDoc } from "@/product/doc";
 import { print, prints } from "@/product/print";
 import { letters } from "@/product/print/paper";
@@ -26,6 +27,19 @@ test("Virginia's facts leave addresses blank and say when a share is not settled
   const t = await get("facts", farm()); for (const s of ["Clement Rudd, died October 2, 1958", "Last known address", "Died without a will", "1/3 of the land"]) expect(t).toContain(s);
   expect(await get("shares", farm())).toContain("Read the will and record who takes Bryce Rudd's share.");
   expect(await get("facts")).toContain("Virginia only");
+});
+test("every paper with shares says when the order of deeds of one day is not checked", async () => {
+  const sold = (deeds: [string, string][], date = "1990-03-12") => { const d = farm(); d.people.find((p) => p.id === "b")!.will = "none"; d.deeds = deeds.map(([from, to], i) => ({ id: `s${i}`, date, from, to, part: "1/2", note: "" })); return d; };
+  const flat = (s: string) => s.replace(/\s+/g, " ");
+  for (const [d, kind, says] of [[sold([["x", "y"], ["c", "x"]]), "first", "We follow the 2 deeds dated March 12, 1990 so that each person receives before giving: Celia Rudd to Dana Cole, then Dana Cole to Evan Cole. That gives:"], [sold([["h", "y"], ["c", "h"]]), "order", "If each person received before giving, it would be:"], [sold([["c", "x"], ["c", "y"]]), "order", "The order of the 2 deeds dated March 12, 1990 decides the shares."], [sold([["x", "y"], ["c", "x"]], "1990"), "order", "The order of the 2 deeds dated 1990 decides the shares."]] as const) {
+    for (const what of prints) expect(flat(await get(what, d)), `${what}, ${says}`).toContain(says);
+    // Checked by a named person: the table of shares says who, and the affidavit no longer asks.
+    const ok = readDoc({ ...d, accepted: { ...d.accepted, [answer(d).gaps.find((g) => g.key.startsWith(`note:${kind}-`))!.key]: { by: "Lee Sample", reason: "Read the index", on: "2026-12-30" } } });
+    expect(flat(await get("affidavit", ok))).not.toContain(says); expect(flat(await get("shares", ok))).toContain("accepted without a paper by Lee Sample");
+    // One more deed on that day: the old mark no longer counts.
+    const more = { ...ok, deeds: [...ok.deeds, { ...ok.deeds[0], id: "s9", from: "y", to: "x" }] };
+    expect(flat(await get("affidavit", more))).toContain("To check: The order of the 3 deeds"); expect(flat(await get("shares", more))).toContain("before the file changed: accepted without a paper by Lee Sample");
+  }
 });
 test("the spreadsheet can't run a formula", async () => { const d = first(); d.people[1].name = "=HYPERLINK(1)"; const t = await get("sheet", d); expect(t).toContain(`"'=HYPERLINK(1)","1/1","100%"`); });
 test("names from many languages print, and nothing turns into a question mark by accident", async () => {
