@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Doc } from "@/product/doc";
-import { getTitle, saveTitle, type TitleRow } from "@/product/titles";
+import { assertCanDelete } from "@/product/finished";
+import { getTitle, saveTitle, type TitleRow, WHY } from "@/product/titles";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
 import { deleteFile, fileInUse } from "@/server/files";
@@ -26,6 +27,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
 
 export const DELETE = api(({ ws, params }) => {
   const t = getTitle(ws.data, params.id);
+  assertCanDelete(ws, t, WHY);
   ws.data.remove("title", t.id);
   // Another record, or its Undo history, may hold the same scan.
   for (const p of t.doc.papers) if (p.file && ws.data.find("file", p.file) && !fileInUse(ws.id, p.file)) deleteFile(ws.id, p.file);

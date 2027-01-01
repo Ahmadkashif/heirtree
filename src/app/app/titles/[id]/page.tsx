@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { TitleScreen } from "@/client/title";
-import { getTitle, messagesOf } from "@/product/titles";
+import { askOwner, canDelete } from "@/product/finished";
+import { getTitle, messagesOf, WHY } from "@/product/titles";
 import { Oops } from "@/server/errors";
 import { pageWorkspace } from "@/server/page";
 import { getShare } from "@/server/share";
@@ -11,5 +12,5 @@ export default async function Page({ params, searchParams }: PageProps<"/app/tit
   const { id } = await params, { tab } = await searchParams, ws = await pageWorkspace();
   const title = (() => { try { return getTitle(ws.data, id); } catch (e) { if (e instanceof Oops && e.status === 404) notFound(); throw e; } })();
   const start = (["family", "shares", "proof", "land", "print", "ask", "changes"] as const).find((t) => t === tab) ?? "family";
-  return <TitleScreen title={title} link={getShare(ws, "title", id)} messages={messagesOf(ws.id, id)} start={start} />;
+  return <TitleScreen title={title} link={getShare(ws, "title", id)} messages={messagesOf(ws.id, id)} start={start} keep={canDelete(ws, title) ? null : `${WHY} ${askOwner(ws)}`} />;
 }
