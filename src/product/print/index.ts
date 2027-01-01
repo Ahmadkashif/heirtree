@@ -1,7 +1,7 @@
 /** The finished papers. Each one says it is a draft for an attorney. */
 export { type Print, printNames, prints } from "./names.ts";
-import { exact, long, on, percent, show, sources, versions } from "../../engine/index.ts";
-import { type Answer, answer, headline, trail } from "../answer.ts";
+import { dayOrder, exact, long, on, percent, show, sources, versions } from "../../engine/index.ts";
+import { type Answer, answer, headline, isNote, since, stale, todo, trail } from "../answer.ts";
 import { type Doc, nameOf } from "../doc.ts";
 import { flat, tree } from "../tree.ts";
 import { count, list, say, short, stateNames } from "../words.ts";
@@ -30,9 +30,8 @@ const unsettled = (p: Paper, d: Doc, a: Answer) => {
   p.head("Shares not settled yet");
   for (const o of a.s.open) p.write(`${show(o.share)} stops at ${nameOf(d, o.person)}. ${o.why} ${o.need}`);
 };
-const dayOrder = /^note:(order|first)-/;
 /** Deeds of one day whose order nobody has checked yet. Every paper with shares says so. */
-const unchecked = (a: Answer) => a.missing.filter((g) => dayOrder.test(g.key)).map((g) => `To check: ${g.title} ${g.get}`);
+const unchecked = (a: Answer) => a.missing.filter((g) => dayOrder.test(g.key)).map((g) => `To check: ${g.title} ${todo(g)}`);
 const order = (p: Paper, a: Answer) => { for (const t of unchecked(a)) p.write(t, { color: red }); };
 const life = (d: Doc, a: Answer) => a.s.life.map((l) => `${nameOf(d, l.holder)} may use ${show(l.share)} of the land for life. It came with ${nameOf(d, l.from)}'s death and lies over the shares of ${list(l.over.map((x) => nameOf(d, x)))}.`);
 
@@ -66,7 +65,7 @@ function affidavit(p: Paper, d: Doc, a: Answer) {
   p.write(`${say(stateNames, d.state)}, County or City of ______________________________`); p.write("Sworn to and signed before me on ______________________________, 20____"); p.sign("Notary public"); p.write("My commission ends: ______________________________");
 }
 function family(p: Paper, d: Doc, a: Answer, id: string, died: string) {
-  const who = d.people.find((x) => x.id === id)!, gap = new Map(a.gaps.map((g) => [g.fact, g.state])), flag = (f: string) => (gap.get(f) === "missing" ? " [no paper yet]" : "");
+  const who = d.people.find((x) => x.id === id)!, gap = new Map(a.gaps.map((g) => [g.fact, g.state])), flag = (f: string) => (gap.get(f) === "missing" ? " [no paper yet]" : gap.get(f) === "check" ? " [paper to be checked again]" : "");
   p.head(who.name);
   p.row("Died", `${long(died)}${flag(`death:${id}`)}`);
   p.row("Will", who.will === "will" ? "Left a will" : who.will === "none" ? `None known to me${flag(`will:${id}`)}` : "");
@@ -94,31 +93,38 @@ function shares(p: Paper, d: Doc, a: Answer, office: string) {
     for (const v of used) p.write(`${v.name}, deaths from ${long(v.from)}${v.to ? ` to ${long(v.to)}` : " on"}. ${v.cites.map((c) => sources[c].name).join("; ")}.`, { size: 9.5 });
   }
   const took = Object.entries(d.accepted);
-  if (d.rulings.length || took.length) { p.head("Decided by a person"); for (const r of d.rulings) p.write(`${nameOf(d, r.death)}'s share: ${r.by}. ${r.reason}`); for (const [f, x] of took) p.write(`${a.gaps.find((g) => g.key === f)?.title ?? (dayOrder.test(f) ? "The order of deeds on one day, before the file changed" : "A point no longer needed")}: accepted without a paper by ${x.by}${x.on && ` on ${long(x.on)}`}. ${x.reason}`); }
+  if (d.rulings.length || took.length) { p.head("Decided by a person"); for (const r of d.rulings) p.write(`${nameOf(d, r.death)}'s share: ${r.by}. ${r.reason}`); for (const [f, x] of took) p.write(`${decided(a, f)}ccepted without a paper by ${x.by}${x.on && ` on ${long(x.on)}`}. ${x.reason}`); }
 }
 
+/** What a mark was for, and whether it still counts. */
+function decided(a: Answer, key: string) {
+  const g = a.gaps.find((x) => (x.before && "key" in x.before ? x.before.key : x.key) === key); if (!g) return "A point no longer needed: a";
+  if (g.state === "backed") return `${g.title}, now backed by a paper. Before that a`;
+  return g.state === "accepted" ? `${g.title}: a` : `${g.title}${g.title.endsWith(".") ? "" : "."} To be checked again. Before the file changed: a`;
+}
 function missing(p: Paper, d: Doc, a: Answer) {
   p.title("What is still missing", `${d.name}, ${where(d)}. ${DRAFT}`);
-  const need = a.missing.filter((g) => g.state === "missing"), look = a.missing.filter((g) => g.state === "check"), done = a.gaps.filter((g) => g.state === "accepted"), have = a.gaps.filter((g) => g.state === "backed");
-  p.write(need.length ? `${count(need.length, "fact")} ${need.length === 1 ? "has" : "have"} no paper behind ${need.length === 1 ? "it" : "them"}. The share is how much of the land hangs on it.` : "Every fact has a paper behind it or was accepted by a named person.");
-  if (need.length) { p.head("Papers to get"); for (const g of need) p.tick(`${g.title}. ${share(g.share)}`, g.get); }
-  if (look.length) { p.head("Points to check"); for (const g of look) p.tick(g.title, g.get); }
+  const need = a.missing.filter((g) => g.state === "missing"), look = a.missing.filter((g) => g.state === "check"), done = a.gaps.filter((g) => g.state === "accepted"), have = a.gaps.filter((g) => g.state === "backed"), again = look.filter(stale);
+  p.write(need.length ? `${count(need.length, "fact")} ${need.length === 1 ? "has" : "have"} no paper behind ${need.length === 1 ? "it" : "them"}. The share is how much of the land hangs on it.` : again.length ? "No paper is missing." : "Every fact has a paper behind it or was accepted by a named person.");
+  if (again.length) p.write(`${count(again.length, "fact")} changed after a paper was linked to ${again.length === 1 ? "it" : "them"}. Check that the paper shows what is entered now.`);
+  if (need.length) { p.head("Papers to get"); for (const g of need) p.tick(`${g.title}. ${share(g.share)}`, todo(g)); }
+  if (look.length) { p.head("Points to check"); for (const g of look) p.tick(stale(g) ? `${g.title}. ${share(g.share)}` : g.title, todo(g)); }
   if (a.s.open.length) unsettled(p, d, a);
   if (done.length) { p.head("Accepted without a paper"); for (const g of done) { const x = d.accepted[g.key]; p.write(`${g.title}. ${x?.by}: ${x?.reason}`); } }
-  if (have.length) { p.head("Papers we have"); p.table(["Fact", "Paper"], [250], have.map((g) => [g.title, d.papers.filter((x) => g.fact && x.facts.includes(g.fact)).map((x) => `${x.name}${x.where ? `, ${x.where}` : ""}`).join("\n")])); }
+  if (have.length) { p.head("Papers we have"); p.table(["Fact", "Paper"], [250], have.map((g) => [g.title, d.papers.filter((x) => g.fact && x.facts.includes(g.fact) && x.seen[g.fact] === g.seen).map((x) => `${x.name}${x.where ? `, ${x.where}` : ""}`).join("\n")])); }
 }
 const share = (f: { n: bigint; d: bigint }) => (f.n > 0n ? `${show(f) === "all" ? "The whole" : show(f)} of the land.` : "");
 
 function chart(p: Paper, d: Doc, a: Answer) {
   p.title(headline(d, a), `${where(d)}. ${DRAFT}`);
   order(p, a);
-  const now = new Map(a.s.owners.map((o) => [o.person, o.share])), stop = new Set(a.s.open.map((o) => o.person)), rows = flat(tree(d)), lack = new Set(a.missing.map((g) => g.fact));
+  const now = new Map(a.s.owners.map((o) => [o.person, o.share])), stop = new Set(a.s.open.map((o) => o.person)), rows = flat(tree(d)), lack = new Map(a.missing.map((g) => [g.fact, g.state])), links = (node: (typeof rows)[number]["node"]) => [`death:${node.person.id}`, ...(node.link ? [`${node.as === "spouse" ? "marriage" : "birth"}:${node.link}`] : [])].map((f) => lack.get(f));
   rows.forEach(({ node, depth }) => {
     const h = 16, n = node.person, x = 54 + Math.min(depth, 12) * 26, f = now.get(n.id); p.need(h + 4);
     const y = p.y - 11;
     if (depth) { p.page.drawLine({ start: { x: x - 14, y: y + 14 }, end: { x: x - 14, y: y + 3.5 }, thickness: 0.8, color: line }); p.page.drawLine({ start: { x: x - 14, y: y + 3.5 }, end: { x: x - 4, y: y + 3.5 }, thickness: 0.8, color: line }); }
     const years = n.life === "dead" ? `${n.born.slice(0, 4) || "?"} to ${n.died.slice(0, 4) || "?"}` : n.born ? `born ${n.born.slice(0, 4)}` : "";
-    const text = p.wrap(`${node.as === "spouse" ? "with " : ""}${n.name}${years ? `, ${years}` : ""}${lack.has(`death:${n.id}`) || (node.link && lack.has(`${node.as === "spouse" ? "marriage" : "birth"}:${node.link}`)) ? "  [proof missing]" : ""}`, f ? p.bold : p.text, 10, p.W - 54 - 110 - x)[0];
+    const text = p.wrap(`${node.as === "spouse" ? "with " : ""}${n.name}${years ? `, ${years}` : ""}${links(node).includes("missing") ? "  [proof missing]" : links(node).includes("check") ? "  [proof to check again]" : ""}`, f ? p.bold : p.text, 10, p.W - 54 - 110 - x)[0];
     p.page.drawText(text, { x, y, size: 10, font: f ? p.bold : p.text, color: n.life === "dead" ? soft : ink });
     const s = f ? show(f) : stop.has(n.id) ? "not settled" : ""; if (s) p.page.drawText(s, { x: p.W - 54 - p.bold.widthOfTextAtSize(s, 10), y, size: 10, font: p.bold, color: f ? ink : red });
     p.y -= h; p.page.drawLine({ start: { x: 54, y: p.y + 1 }, end: { x: p.W - 54, y: p.y + 1 }, thickness: 0.3, color: line });

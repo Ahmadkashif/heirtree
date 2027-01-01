@@ -184,6 +184,31 @@ test("two deeds of one day typed the wrong way round: both results, a mark, and 
   await tab(page, "Proof"); await expect(page.locator(".fact.check", { hasText: "The order of the 4 deeds dated May 20, 1992 decides the shares. We follow them as they were typed: Gale Hart to Ivy Lane, then" })).toBeVisible(); await checkPage(page);
 });
 
+test("a changed date opens a mark and a paper again, Undo brings them back, and the paper is confirmed", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await signUp(page, "Mara", "Mark Title"); await addFile(page, "Lot 6, Ridge Road", "SC", "Amos Reed", "5/4/1979"); await open(page, "Amos Reed");
+  await page.getByLabel("Will", { exact: true }).selectOption({ label: "No will found" }); await add(page, "Add a child", "Dale Reed"); await open(page, "Dale Reed");
+  await page.getByLabel("Living?").selectOption({ label: "Has died" }); await fill(page, "Died", "6/9/2004"); await add(page, "Add a child", "Floyd Reed"); await saved(page); await tab(page, "Proof");
+  const amos = page.locator(".proof .fact", { hasText: "Amos Reed died on" }), dale = page.locator(".proof .fact", { hasText: "Dale Reed died on" }), settled = page.locator(".proof .done > summary");
+  await amos.getByRole("button", { name: /^Accept without a paper/ }).click(); await amos.getByLabel("Your name").fill("Mara"); await amos.getByLabel("What you relied on").fill("The gravestone"); await amos.getByRole("button", { name: "Save" }).click();
+  await dale.getByRole("button", { name: /^Add the paper/ }).click(); await dale.getByLabel("Name of the paper").fill("Obituary, Dale Reed"); await dale.getByRole("button", { name: "Save" }).click();
+  await settled.click(); await expect(amos).toContainText("Mara: The gravestone"); await expect(dale).toContainText("Has a paper"); await saved(page);
+  await tab(page, "Ask the family"); await page.getByRole("button", { name: "Make a link" }).click(); const link = await page.locator("[data-part=share] code").innerText();
+  // Another date for each.
+  const died = async (who: string, on: string) => { await page.getByRole("tab", { name: "Family", exact: true }).click(); await page.locator(".tree").getByRole("button", { name: new RegExp(`^${who}`) }).click(); await fill(page, "Died", on); await saved(page); await tab(page, "Proof"); };
+  await died("Amos Reed", "5/5/1979"); await died("Dale Reed", "6/10/2004");
+  await expect(amos).toContainText("No paper"); await expect(amos).toContainText(/Mara accepted this without a paper on .*\. The file has changed since, so it has to be checked again\./);
+  await expect(dale).toContainText("To check"); await expect(dale).toContainText("Obituary, Dale Reed backed this before the file changed. Check that it shows what is entered now."); await checkPage(page);
+  // The family is asked for what nobody has, and not for the paper the office holds. Who accepted what stays in the office.
+  const family = await (await browser.newContext()).newPage(); await family.goto(link);
+  await expect(family.getByText("Amos Reed died on May 5, 1979")).toBeVisible(); await expect(family.getByText("Dale Reed died on")).toHaveCount(0); await expect(family.getByText("Mara")).toHaveCount(0); await family.context().close();
+  await page.getByRole("button", { name: "Undo" }).click(); await settled.click(); await expect(dale).toContainText("Has a paper"); await expect(dale).toContainText("June 9, 2004");
+  await page.getByRole("button", { name: "Undo" }).click(); await expect(amos).toContainText("Mara: The gravestone"); await saved(page);
+  await died("Dale Reed", "6/10/2004"); await dale.getByRole("button", { name: /^Confirm the paper/ }).click(); await settled.click(); await expect(dale).toContainText("Has a paper"); await saved(page);
+  await page.reload(); await settled.click(); await expect(dale).toContainText("Obituary, Dale Reed"); await expect(dale).toContainText("Has a paper");
+  await tab(page, "Changes"); await expect(page.getByText('Confirmed that "Obituary, Dale Reed" shows 1 fact as entered now')).toBeVisible();
+});
+
 test("a family comes in from a family tree file and from a typed list", async ({ page }) => {
   await signUp(page, "Bringer");
   await addFile(page, "Lot 2, Hill Road", "VA", "Ada Moss", "2001");

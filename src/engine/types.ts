@@ -48,7 +48,8 @@ export type Step = {
   ruling?: Ruling;
 };
 export type Open = { person: Id; share: Frac; why: string; need: string };
-export type Note = { kind: string; about: Id; text: string; get: string };
+/** `other`: the second person, when the point is about two people, such as a widow and the husband who died. `seen`: the facts the point rests on. */
+export type Note = { kind: string; about: Id; other?: Id; text: string; get: string; seen: string };
 export type Settled = {
   owners: { person: Id; share: Frac }[];
   /** Shares that stopped at a death the rules can't finish. */

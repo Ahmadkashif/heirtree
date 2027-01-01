@@ -19,7 +19,7 @@ export function PersonPanel(p: Part & { id: string; close: () => void }) {
   const set = (x: Partial<Person>) => change((o) => ({ ...o, people: o.people.map((y) => (y.id === id ? { ...y, ...x } : y)) }));
   const mates = d.marriages.filter((m) => m.a === id || m.b === id), kids = [...new Set(d.births.filter((b) => b.parent === id).map((b) => b.child))], ups = d.births.filter((b) => b.child === id);
   const now = a.s.owners.find((o) => o.person === id), stop = a.s.open.find((o) => o.person === id), step = a.s.steps.find((s) => s.person === id && s.kind !== "deed"), life = a.s.life.filter((l) => l.holder === id);
-  const facts = a.gaps.filter((g) => g.fact && [`death:${id}`, `will:${id}`, `family:${id}`, ...mates.flatMap((m) => [`marriage:${m.id}`, `divorce:${m.id}`]), ...ups.map((b) => `birth:${b.id}`)].includes(g.fact) || g.key.endsWith(`:${id}`));
+  const facts = a.gaps.filter((g) => g.fact && [`death:${id}`, `will:${id}`, `family:${id}`, ...mates.flatMap((m) => [`marriage:${m.id}`, `divorce:${m.id}`]), ...ups.map((b) => `birth:${b.id}`)].includes(g.fact) || g.key.split(":").slice(1).includes(id));
   const sibs = [...new Set(ups.flatMap((u) => d.births.filter((b) => b.parent === u.parent && b.child !== id).map((b) => b.child)))];
   return (
     <aside className="panel person-panel" aria-labelledby="person-name">
