@@ -7,7 +7,7 @@ import { helds, stateNames } from "@/product/words";
 import { Name, Pick, Share, Text } from "../fields";
 import { newId, type Part } from "./bits";
 
-export function Land({ d, a, change }: Part) {
+export function Land({ d, a, change, today }: Part) {
   const [who, setWho] = useState(""), rest = d.people.filter((p) => !d.owners.some((o) => o.person === p.id));
   return (
     <div className="land">
@@ -24,7 +24,7 @@ export function Land({ d, a, change }: Part) {
         {rest.length > 0 && <div className="own"><Pick label="Add an owner" value={who} options={[["", "Choose a person"], ...rest.map((p) => [p.id, p.name] as const)]} onChange={setWho} /><button type="button" className="quiet" disabled={!who} onClick={() => { change((c) => ({ ...c, owners: [...c.owners, { person: who, share: c.owners.length ? "1/2" : "1" }] })); setWho(""); }}>Add</button></div>}
         {d.owners.length > 1 && <Pick label="How they held it" value={d.held} options={helds} onChange={(held) => change((c) => ({ ...c, held }))} hint="Read the words of the deed. If it is not clear, ask an attorney." />}
       </section>
-      <Deeds d={d} change={change} a={a} pick={() => {}} />
+      <Deeds d={d} change={change} a={a} today={today} pick={() => {}} />
     </div>
   );
 }

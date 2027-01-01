@@ -7,7 +7,8 @@ import { spanOf, states, versionFor, versions } from "./rules.ts";
 import type { Fact, File, Id, LifeEstate, Note, Open, Settled, Step } from "./types.ts";
 
 /** `law: "today"` uses the newest rule for every death. That is wrong, and is here to measure how wrong. */
-export function settle(given: File, { dates, without, law }: { dates?: Dates; without?: Fact; law?: "today" } = {}): Settled {
+/** `on` is the day it is for the reader, such as "2027-01-14". It only matters for who may still be a child. */
+export function settle(given: File, { dates, without, law, on }: { dates?: Dates; without?: Fact; law?: "today"; on?: string } = {}): Settled {
   const file: File = without ? { ...given, marriages: given.marriages.filter((m) => `marriage:${m.id}` !== without), births: given.births.filter((b) => `birth:${b.id}` !== without) } : given;
   const people = new Map(file.people.map((p) => [p.id, p])), name = (id: Id) => people.get(id)?.name ?? "someone";
   const holds = new Map<Id, Frac>(), fromParent = new Set<Id>(), used = new Set<Fact>(), notes: Note[] = [], open: Open[] = [], life: LifeEstate[] = [], steps: Step[] = [], trouble: string[] = [];
@@ -77,7 +78,7 @@ export function settle(given: File, { dates, without, law }: { dates?: Dates; wi
     for (const n of kin.notes) if (!notes.some((x) => x.kind === n.kind && x.about === n.about && x.text === n.text)) notes.push(n);
   }
 
-  const last: { person: Id; share: Frac }[] = [], today = day(new Date().toISOString().slice(0, 10)), told = new Set<string>();
+  const last: { person: Id; share: Frac }[] = [], today = day(on ?? new Date().toISOString().slice(0, 10)), told = new Set<string>();
   for (const [id, share] of holds) {
     if (cmp(share, zero) === 0) continue;
     const p = people.get(id)!;

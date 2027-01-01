@@ -9,7 +9,7 @@ import { backWith, Mark, newId, type Part } from "./bits";
 
 const isNote = (g: Gap) => g.key.startsWith("note:");
 /** One thing the answer rests on, with what to do about it. */
-export function FactLine({ g, d, change, big }: Part & { g: Gap; big?: boolean }) {
+export function FactLine({ g, d, change, big, today }: Part & { g: Gap; big?: boolean }) {
   const [open, setOpen] = useState<"" | "paper" | "accept">(""), took = d.accepted[g.key], papers = d.papers.filter((p) => g.fact && p.facts.includes(g.fact)), waiting = g.state === "missing" || g.state === "check";
   return (
     <li className={`fact ${g.state}`}>
@@ -18,7 +18,7 @@ export function FactLine({ g, d, change, big }: Part & { g: Gap; big?: boolean }
       {waiting && !open && <div className="row">{g.state === "missing" && <button type="button" className="quiet" onClick={() => setOpen("paper")}>Add the paper<span className="hidden">: {g.title}</span></button>}{(g.state === "missing" || isNote(g)) && <button type="button" className="quiet" onClick={() => setOpen("accept")}>{isNote(g) ? "Mark as checked" : "Accept without a paper"}<span className="hidden">: {g.title}</span></button>}</div>}
       {took && g.state === "accepted" && <button type="button" className="linklike small" onClick={() => change((c) => ({ ...c, accepted: Object.fromEntries(Object.entries(c.accepted).filter(([k]) => k !== g.key)) }))}>Take this back<span className="hidden">: {g.title}</span></button>}
       {open === "paper" && <AddPaper d={d} change={change} fact={g.fact!} done={() => setOpen("")} />}
-      {open === "accept" && <Accept done={() => setOpen("")} save={(by, reason) => change((c) => ({ ...c, accepted: { ...c.accepted, [g.key]: { by, reason, on: new Date().toLocaleDateString("en-CA") } } }))} />}
+      {open === "accept" && <Accept done={() => setOpen("")} save={(by, reason) => change((c) => ({ ...c, accepted: { ...c.accepted, [g.key]: { by, reason, on: today } } }))} />}
     </li>
   );
 }
