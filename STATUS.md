@@ -24,7 +24,7 @@ Heirtree, first version. Checked December 31, 2026. Port 5207.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 275 unit and API tests pass. 20 browser runs pass (10 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 288 unit and API tests pass. 20 browser runs pass (10 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
 - The website's two scenes are tested at every slider year and every family a visitor can pick. The three sliders of the home page are also tested together on a grid, not at every combination.
 - Lighthouse on a phone profile, on a busy machine: home page performance 99, 94 and 95; Virginia page 98; How it works 98. Accessibility, best practices and search 100 on all.
 - Home page: 257 KB in all before pictures, 305 KB with them.

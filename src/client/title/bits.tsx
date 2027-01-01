@@ -6,7 +6,7 @@ import { type Doc, nameOf } from "@/product/doc";
 import type { Change } from "./save";
 export { branches } from "./tints";
 
-export type Part = { d: Doc; a: Answer; change: Change; pick: (id: string) => void };
+export type Part = { d: Doc; a: Answer; /** The day in the workspace. */ today: string; change: Change; pick: (id: string) => void };
 export const newId = () => crypto.randomUUID().slice(0, 8);
 /** Every share as a strip of the land, in the order of the tree. */
 export function Strips({ d, s, tint }: { d: Doc; s: Settled; tint: Map<string, number> }) {

@@ -4,12 +4,13 @@ import { answer } from "@/product/answer";
 import { nameOf, readDoc } from "@/product/doc";
 import type { TitleRow } from "@/product/titles";
 import { pageShare } from "@/server/page";
+import { today } from "@/server/zone";
 
 export const metadata = quiet("A page for your family");
 /** What the family sees: the facts that still need a paper. Never shares, scans, notes or how much hangs on each one. */
 export default async function Page({ params }: PageProps<"/s/[token]">) {
-  const { token } = await params, { row, workspaceName } = await pageShare<TitleRow>("title", token);
-  const d = readDoc(JSON.parse(row.doc)), a = answer(d), need = a.missing.filter((g) => g.state === "missing" && g.fact), owners = d.owners.map((o) => nameOf(d, o.person)).join(" and ");
+  const { token } = await params, { row, workspaceId, workspaceName } = await pageShare<TitleRow>("title", token);
+  const d = readDoc(JSON.parse(row.doc)), a = answer(d, today({ id: workspaceId })), need = a.missing.filter((g) => g.state === "missing" && g.fact), owners = d.owners.map((o) => nameOf(d, o.person)).join(" and ");
   return (
     <main className="family-page">
       <div><p className="soft">From {workspaceName}</p><h1>Can you help us find these papers?</h1></div>

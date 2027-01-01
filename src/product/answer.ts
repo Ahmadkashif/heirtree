@@ -4,8 +4,9 @@ import { backing, type Doc, nameOf } from "./doc.ts";
 import { count, short } from "./words.ts";
 
 export type Answer = { s: Settled; gaps: Gap[]; missing: Gap[]; held: Frac; open: Frac };
-export function answer(d: Doc): Answer {
-  const s = settle(d), g = s.trouble.length ? [] : gaps(d, s, backing(d));
+/** `today` is the day in the workspace. Only the made-up files of the website go without it. */
+export function answer(d: Doc, today?: string): Answer {
+  const s = settle(d, { on: today }), g = s.trouble.length ? [] : gaps(d, s, backing(d));
   return { s, gaps: g, missing: g.filter((x) => x.state === "missing" || x.state === "check"), held: sum(s.owners.map((o) => o.share)), open: sum(s.open.map((o) => o.share)) };
 }
 /** "Lot 14: 23 heirs." */

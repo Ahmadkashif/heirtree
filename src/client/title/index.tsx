@@ -25,14 +25,14 @@ function useCalm(d: Doc): Doc {
   useEffect(() => { if (!big) return; const t = setTimeout(() => setHeld(d), 700); return () => clearTimeout(t); }, [d, big]);
   return big ? held : d;
 }
-export function TitleScreen({ title, link, messages, start, keep }: { title: Title; link: { url: string; expiresAt: string; openedAt: string | null } | null; messages: Message[]; start: Tab; /** Why this person can't delete the file, or null. */ keep: string | null }) {
+export function TitleScreen({ title, link, messages, today, start, keep }: { title: Title; link: { url: string; until: string; opened: string | null } | null; messages: (Message & { day: string })[]; today: string; start: Tab; /** Why this person can't delete the file, or null. */ keep: string | null }) {
   const f = useTitle(title), d = f.doc, [tab, setTab] = useState<Tab>(start), [at, setAt] = useState<string | null>(null), [changes, setChanges] = useState<Change[] | "failed" | null>(null), [read, setRead] = useState(false);
-  const slow = useCalm(d), a = useMemo(() => answer(slow), [slow]), tint = useMemo(() => branches(slow), [slow]);
+  const slow = useCalm(d), a = useMemo(() => answer(slow, today), [slow, today]), tint = useMemo(() => branches(slow), [slow]);
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, "", `?tab=${t}`); };
   const keys = (e: KeyboardEvent) => { const i = tabs.findIndex(([t]) => t === tab), n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null; if (n === null) return; e.preventDefault(); const t = tabs[(n + tabs.length) % tabs.length][0]; go(t); document.getElementById(`tab-${t}`)?.focus(); };
   const pick = (id: string) => { setAt(id); go("family"); };
   useEffect(() => { if (tab !== "changes") return; let off = false; void (async () => { await f.flush(); const out: { changes: Change[] } | null = await fetch(`/api/titles/${title.id}/changes`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!off) setChanges(out?.changes ?? "failed"); })(); return () => { off = true; }; }, [tab, title.id, f.flush, f.doc]);
-  const fresh = read ? 0 : messages.filter((m) => !m.read_at).length, part: Part = { d: slow, a, change: f.change, pick };
+  const fresh = read ? 0 : messages.filter((m) => !m.read_at).length, part: Part = { d: slow, a, today, change: f.change, pick };
   return (
     <>
       <div className="title-top">
@@ -52,7 +52,7 @@ export function TitleScreen({ title, link, messages, start, keep }: { title: Tit
         {/* Kept on the page while hidden, so a link just made is still there on the way back. */}
         <div className="two" hidden={tab !== "ask"}>
           <section className="panel"><h2>A private page for the family</h2><p>It lists the papers and dates you still need, in plain words, with a box to write back. It never shows shares, notes, scans or other people&apos;s files.</p><ShareLink kind="title" id={title.id} link={link} /><p className="small soft">Anyone with the link can open it, so send it only to the family.</p></section>
-          <section className="panel"><h2>Messages from the family</h2>{messages.length === 0 && <p>None yet.</p>}<ul className="changes">{messages.map((m) => <li key={m.id}><p className="said">{m.text}</p><small className="soft">{long(m.created_at.slice(0, 10))}</small></li>)}</ul>{fresh > 0 && <button type="button" className="quiet" onClick={async () => { await send(`/api/titles/${title.id}/read`); setRead(true); }}>Mark as read</button>}</section>
+          <section className="panel"><h2>Messages from the family</h2>{messages.length === 0 && <p>None yet.</p>}<ul className="changes">{messages.map((m) => <li key={m.id}><p className="said">{m.text}</p><small className="soft">{long(m.day)}</small></li>)}</ul>{fresh > 0 && <button type="button" className="quiet" onClick={async () => { await send(`/api/titles/${title.id}/read`); setRead(true); }}>Mark as read</button>}</section>
         </div>
         {tab === "changes" && <div className="column"><p>Every change to this file. {title.closed ? "This file is closed. Open it again to undo one." : "\u201cUndo\u201d at the top takes back the newest one, then the one before it."}</p>{changes === "failed" && <p role="alert">The list did not load. Open this tab again to try once more.</p>}<ul className="changes">{Array.isArray(changes) && changes.map((h) => <li key={h.id}><p className="said">{h.made_by && "Undone: "}{h.what}</p><small className="soft">{h.user_name}, {moment(h.created_at)}{h.made_by && h.made_at && `. The change was made by ${h.made_by}, ${moment(h.made_at)}`}</small></li>)}</ul>{changes?.length === 0 && <p>No changes yet.</p>}
           <section className="panel"><h2>Finished with this file?</h2><p>Close it to move it off your list. Nothing is lost, and it no longer counts toward your plan.</p><div className="row"><Do path={`/api/titles/${title.id}`} method="PATCH" body={{ closed: !title.closed }} then="/app">{title.closed ? "Open it again" : "Close this file"}</Do>{!keep && <Do path={`/api/titles/${title.id}`} method="DELETE" confirm={`Delete ${d.name}, with the family and its scans? This can't be undone.`} then="/app">Delete</Do>}</div>{keep && <p>{keep}</p>}</section></div>}

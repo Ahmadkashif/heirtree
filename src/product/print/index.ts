@@ -12,7 +12,7 @@ const DRAFT = "Draft for attorney review. Not legal advice.";
 const where = (d: Doc) => [d.county, say(stateNames, d.state)].filter(Boolean).join(", ");
 
 export async function print(what: Print, d: Doc, today: string, office: string): Promise<{ data: Uint8Array | string; name: string; type: string }> {
-  const a = answer(d), base = `${short(d).replace(/[^\w ]+/g, "").trim() || "file"}`;
+  const a = answer(d, today), base = `${short(d).replace(/[^\w ]+/g, "").trim() || "file"}`;
   if (what === "sheet") return { data: csv(d, a), name: `${base} shares.csv`, type: "text/csv; charset=utf-8" };
   const p = await Paper.start(`${short(d)}. ${DRAFT} Made ${long(today)}.`, { wide: what === "tree", title: `${printNames[what][0]}, ${d.name}` });
   ({ affidavit, shares, missing, tree: chart, facts })[what](p, d, a, office);
