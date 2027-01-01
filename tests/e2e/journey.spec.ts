@@ -148,6 +148,42 @@ test("a stranger signs up, draws a family, proves a link, prints the affidavit a
   expect(errors).toEqual([]);
 });
 
+test("two deeds of one day typed the wrong way round: both results, a mark, and the mark ends with the next deed", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signUp(page, "Della", "Order Title");
+  await addFile(page, "Lot 5, Hill Road", "SC", "Amos Reed", "5/4/1979");
+  await open(page, "Amos Reed");
+  await page.getByLabel("Will", { exact: true }).selectOption({ label: "No will found" });
+  await add(page, "Add a child", "Dale Reed"); await add(page, "Add a child", "Esther Reed"); await saved(page);
+  const deed = async (from: string, to: string, fresh = false) => {
+    await page.getByRole("button", { name: "Add a deed" }).click();
+    await page.getByLabel("From", { exact: true }).selectOption({ label: from }); await page.getByLabel("To", { exact: true }).selectOption({ label: fresh ? "Someone new" : to });
+    if (fresh) await page.getByLabel("Name of the buyer").fill(to);
+    await page.getByLabel("Date of the deed").fill("5/20/1992"); await page.getByRole("button", { name: "Save deed" }).click();
+    await expect(page.getByText(`${from} to ${to}, May 20, 1992`)).toBeVisible();
+  };
+  // Gale held nothing before that day and passes on what Dale gave. Dale's deed is typed again, so it stands last.
+  await tab(page, "Land and deeds"); await deed("Dale Reed", "Gale Hart", true); await deed("Gale Hart", "Ivy Lane", true);
+  await page.getByRole("button", { name: "Remove the deed from Dale Reed" }).click(); await deed("Dale Reed", "Gale Hart");
+  await expect(page.getByText("Gale Hart to Ivy Lane, May 20, 1992, moved 1/2")).toBeVisible();
+  await saved(page); await tab(page, "Proof");
+  const point = page.locator(".fact", { hasText: "We follow the 2 deeds dated May 20, 1992" });
+  await expect(point).toContainText("Dale Reed to Gale Hart, then Gale Hart to Ivy Lane. That gives: Ivy Lane 1/2, Gale Hart nothing. In the order they were typed it would be: Ivy Lane nothing, Gale Hart 1/2.");
+  await expect(point).toContainText("To check"); await checkPage(page);
+  const paper = async () => { await tab(page, "Print"); return (await words((await print(page, "Affidavit of heirship, draft")).data)).replace(/\s+/g, " "); };
+  expect(await paper()).toContain("To check: We follow the 2 deeds dated May 20, 1992");
+  await tab(page, "Proof"); await point.getByRole("button", { name: /^Mark as checked/ }).click();
+  await point.getByLabel("Your name").fill("Della"); await point.getByLabel("What you relied on").fill("The deed index"); await point.getByRole("button", { name: "Save" }).click();
+  await page.getByText("1 fact settled").click(); await expect(point).toContainText("Della: The deed index"); await saved(page);
+  expect(await paper()).not.toContain("To check:");
+  // A third deed on that day has to be checked again.
+  await tab(page, "Land and deeds"); await deed("Ivy Lane", "Esther Reed"); await saved(page);
+  await tab(page, "Proof"); await expect(page.locator(".fact.check", { hasText: "3 deeds dated May 20, 1992" })).toBeVisible();
+  // Esther held a share before. If she gives one too, both orders are possible, so the typed one stays.
+  await tab(page, "Land and deeds"); await deed("Esther Reed", "Dale Reed"); await saved(page);
+  await tab(page, "Proof"); await expect(page.locator(".fact.check", { hasText: "The order of the 4 deeds dated May 20, 1992 decides the shares. We follow them as they were typed: Gale Hart to Ivy Lane, then" })).toBeVisible(); await checkPage(page);
+});
+
 test("a family comes in from a family tree file and from a typed list", async ({ page }) => {
   await signUp(page, "Bringer");
   await addFile(page, "Lot 2, Hill Road", "VA", "Ada Moss", "2001");

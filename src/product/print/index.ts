@@ -21,7 +21,7 @@ export async function print(what: Print, d: Doc, today: string, office: string):
 /** A cell that starts like a formula would run in a spreadsheet, so it gets a quote mark in front. */
 const cell = (s: string) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 function csv(d: Doc, a: Answer) {
-  const rows = [["Name", "Share", "Percent", "How it came"], ...a.s.owners.map((o) => [nameOf(d, o.person), show(o.share).replace(/^all$/, "1/1"), percent(o.share), trail(d, a.s, o.person).map((t) => t.text).join("; ")]), ...a.s.open.map((o) => [`Not settled: ${nameOf(d, o.person)}`, show(o.share).replace(/^all$/, "1/1"), percent(o.share), o.need])];
+  const rows = [["Name", "Share", "Percent", "How it came"], ...a.s.owners.map((o) => [nameOf(d, o.person), show(o.share).replace(/^all$/, "1/1"), percent(o.share), trail(d, a.s, o.person).map((t) => t.text).join("; ")]), ...a.s.open.map((o) => [`Not settled: ${nameOf(d, o.person)}`, show(o.share).replace(/^all$/, "1/1"), percent(o.share), o.need]), ...unchecked(a).map((t) => ["To check", "", "", t])];
   return `\uFEFF${rows.map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
 }
 const unsettled = (p: Paper, d: Doc, a: Answer) => {
@@ -30,6 +30,10 @@ const unsettled = (p: Paper, d: Doc, a: Answer) => {
   p.head("Shares not settled yet");
   for (const o of a.s.open) p.write(`${show(o.share)} stops at ${nameOf(d, o.person)}. ${o.why} ${o.need}`);
 };
+const dayOrder = /^note:(order|first)-/;
+/** Deeds of one day whose order nobody has checked yet. Every paper with shares says so. */
+const unchecked = (a: Answer) => a.missing.filter((g) => dayOrder.test(g.key)).map((g) => `To check: ${g.title} ${g.get}`);
+const order = (p: Paper, a: Answer) => { for (const t of unchecked(a)) p.write(t, { color: red }); };
 const life = (d: Doc, a: Answer) => a.s.life.map((l) => `${nameOf(d, l.holder)} may use ${show(l.share)} of the land for life. It came with ${nameOf(d, l.from)}'s death and lies over the shares of ${list(l.over.map((x) => nameOf(d, x)))}.`);
 
 function land(p: Paper, d: Doc) {
@@ -52,6 +56,7 @@ function affidavit(p: Paper, d: Doc, a: Answer) {
   p.head("Who holds the land now");
   p.write("As I understand the family, and by the law in force on the day each person died, these people hold the land:");
   p.table(["Name", "Share"], [330], a.s.owners.map((o) => [nameOf(d, o.person), show(o.share)]));
+  order(p, a);
   for (const l of life(d, a)) p.write(l);
   unsettled(p, d, a);
   p.head("Signatures");
@@ -77,6 +82,7 @@ function shares(p: Paper, d: Doc, a: Answer, office: string) {
   p.head("Who holds the land now");
   p.table(["Name", "Share", "Percent", "How it came"], [140, 62, 58], a.s.owners.map((o) => [nameOf(d, o.person), show(o.share), percent(o.share), trail(d, a.s, o.person).map((t) => t.text).join("\n") || "Named on the last deed"]));
   p.write(`These shares add up to ${show(a.held)}${a.s.open.length ? `, with ${show(a.open)} not settled` : ""}.`);
+  order(p, a);
   if (a.s.life.length) { p.head("Use for life"); for (const l of life(d, a)) p.write(l); }
   unsettled(p, d, a);
   p.head("Step by step");
@@ -88,7 +94,7 @@ function shares(p: Paper, d: Doc, a: Answer, office: string) {
     for (const v of used) p.write(`${v.name}, deaths from ${long(v.from)}${v.to ? ` to ${long(v.to)}` : " on"}. ${v.cites.map((c) => sources[c].name).join("; ")}.`, { size: 9.5 });
   }
   const took = Object.entries(d.accepted);
-  if (d.rulings.length || took.length) { p.head("Decided by a person"); for (const r of d.rulings) p.write(`${nameOf(d, r.death)}'s share: ${r.by}. ${r.reason}`); for (const [f, x] of took) p.write(`${a.gaps.find((g) => g.key === f)?.title ?? "A point no longer needed"}: accepted without a paper by ${x.by}${x.on && ` on ${long(x.on)}`}. ${x.reason}`); }
+  if (d.rulings.length || took.length) { p.head("Decided by a person"); for (const r of d.rulings) p.write(`${nameOf(d, r.death)}'s share: ${r.by}. ${r.reason}`); for (const [f, x] of took) p.write(`${a.gaps.find((g) => g.key === f)?.title ?? (dayOrder.test(f) ? "The order of deeds on one day, before the file changed" : "A point no longer needed")}: accepted without a paper by ${x.by}${x.on && ` on ${long(x.on)}`}. ${x.reason}`); }
 }
 
 function missing(p: Paper, d: Doc, a: Answer) {
@@ -105,6 +111,7 @@ const share = (f: { n: bigint; d: bigint }) => (f.n > 0n ? `${show(f) === "all" 
 
 function chart(p: Paper, d: Doc, a: Answer) {
   p.title(headline(d, a), `${where(d)}. ${DRAFT}`);
+  order(p, a);
   const now = new Map(a.s.owners.map((o) => [o.person, o.share])), stop = new Set(a.s.open.map((o) => o.person)), rows = flat(tree(d)), lack = new Set(a.missing.map((g) => g.fact));
   rows.forEach(({ node, depth }) => {
     const h = 16, n = node.person, x = 54 + Math.min(depth, 12) * 26, f = now.get(n.id); p.need(h + 4);
@@ -122,6 +129,7 @@ function facts(p: Paper, d: Doc, a: Answer) {
   p.title("Facts for Virginia's real estate affidavit", "Va. Code 64.2-510. One for each person who died owning land in Virginia without a will. Draft for attorney review.");
   if (d.state !== "VA") { p.write("This paper is for land in Virginia only."); return; }
   p.write("The law asks for the land, a statement that the person died without a will, and the names and last known addresses of the heirs. We never store the addresses of living heirs, so those lines are left for you.");
+  order(p, a);
   for (const s of passed(a).filter((x) => x.rule)) {
     p.head(`${nameOf(d, s.person)}, died ${long(s.date)}`);
     if (!exact(s.date)) p.write("The full date of death is still needed.", { color: red });
