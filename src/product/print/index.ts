@@ -1,6 +1,6 @@
 /** The finished papers. Each one says it is a draft for an attorney. */
 export { type Print, printNames, prints } from "./names.ts";
-import { dayOrder, exact, long, on, percent, show, sources, versions } from "../../engine/index.ts";
+import { dayOrder, exact, long, on, percent, show, since as later, sources, versions } from "../../engine/index.ts";
 import { type Answer, answer, headline, isNote, since, stale, todo, trail } from "../answer.ts";
 import { type Doc, nameOf } from "../doc.ts";
 import { flat, tree } from "../tree.ts";
@@ -30,8 +30,9 @@ const unsettled = (p: Paper, d: Doc, a: Answer) => {
   p.head("Shares not settled yet");
   for (const o of a.s.open) p.write(`${show(o.share)} stops at ${nameOf(d, o.person)}. ${o.why} ${o.need}`);
 };
-/** Deeds of one day whose order nobody has checked yet. Every paper with shares says so. */
-const unchecked = (a: Answer) => a.missing.filter((g) => dayOrder.test(g.key)).map((g) => `To check: ${g.title} ${todo(g)}`);
+/** Points that could change a share or a person, and that nobody has checked yet. Every paper with shares says so. */
+const open = /^note:(adopted|claim|severed|joint|odd|twice):/;
+const unchecked = (a: Answer) => a.missing.filter((g) => dayOrder.test(g.key) || open.test(g.key)).map((g) => `To check: ${g.title} ${todo(g)}`);
 const order = (p: Paper, a: Answer) => { for (const t of unchecked(a)) p.write(t, { color: red }); };
 const life = (d: Doc, a: Answer) => a.s.life.map((l) => `${nameOf(d, l.holder)} may use ${show(l.share)} of the land for life. It came with ${nameOf(d, l.from)}'s death and lies over the shares of ${list(l.over.map((x) => nameOf(d, x)))}.`);
 
@@ -71,7 +72,8 @@ function family(p: Paper, d: Doc, a: Answer, id: string, died: string) {
   p.row("Will", who.will === "will" ? "Left a will" : who.will === "none" ? `None known to me${flag(`will:${id}`)}` : "");
   const wed = d.marriages.filter((m) => m.a === id || m.b === id).map((m) => { const o = d.people.find((q) => q.id === (m.a === id ? m.b : m.a))!; return `${o.name}${m.from ? `, married ${on(m.from)}` : ""}${m.end === "divorce" ? `, divorced${m.to ? ` ${on(m.to)}` : ""}` : m.end === "annulled" ? ", annulled" : ""}${o.life === "dead" ? `, died${o.died ? ` ${on(o.died)}` : ""}` : ""}${flag(`marriage:${m.id}`)}`; });
   p.row("Husbands and wives", wed.join("\n") || "None known to me");
-  const kids = d.births.filter((b, i, all) => b.parent === id && all.findIndex((y) => y.child === b.child && y.parent === id) === i).map((b) => { const c = d.people.find((q) => q.id === b.child)!; return `${c.name}${c.born ? `, born ${long(c.born)}` : ""}${c.life === "dead" ? `, died${c.died ? ` ${on(c.died)}` : ""}` : ""}${b.how === "adopted" ? ", adopted" : b.how === "unmarried" ? ", parents not married" : ""}${flag(`birth:${b.id}`)}`; });
+  const by = (child: string, not: string) => d.births.filter((x) => x.child === child && x.how === "adopted" && x.parent !== not).map((x) => nameOf(d, x.parent));
+  const kids = d.births.filter((b, i, all) => b.parent === id && all.findIndex((y) => y.child === b.child && y.parent === id) === i).map((b) => { const c = d.people.find((q) => q.id === b.child)!; return `${c.name}${c.born ? `, born ${long(c.born)}` : ""}${c.life === "dead" ? `, died${c.died ? ` ${on(c.died)}` : ""}` : ""}${b.how === "adopted" ? ", adopted" : b.how === "unmarried" ? ", parents not married" : ""}${b.how !== "adopted" && by(b.child, id).length ? `, later adopted by ${list(by(b.child, id))}` : ""}${flag(`birth:${b.id}`)}`; });
   p.row("Children", kids.join("\n") || "None known to me");
 }
 
@@ -92,6 +94,8 @@ function shares(p: Paper, d: Doc, a: Answer, office: string) {
     p.write("We read these on December 30 and 31, 2026.");
     for (const v of used) p.write(`${v.name}, deaths from ${long(v.from)}${v.to ? ` to ${long(v.to)}` : " on"}. ${v.cites.map((c) => sources[c].name).join("; ")}.`, { size: 9.5 });
   }
+  const extra = later.filter((c) => a.s.steps.some((s) => s.cites.includes(c)));
+  if (extra.length) p.write(`For this family also, read on January 2, 2027: ${extra.map((c) => sources[c].name).join("; ")}.`, { size: 9.5 });
   const took = Object.entries(d.accepted);
   if (d.rulings.length || took.length) { p.head("Decided by a person"); for (const r of d.rulings) p.write(`${nameOf(d, r.death)}'s share: ${r.by}. ${r.reason}`); for (const [f, x] of took) p.write(`${decided(a, f)}ccepted without a paper by ${x.by}${x.on && ` on ${long(x.on)}`}. ${x.reason}`); }
 }

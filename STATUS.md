@@ -24,12 +24,24 @@ Heirtree, first version. Checked December 31, 2026. Port 5207.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 331 unit and API tests pass. 24 browser runs pass (12 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 381 unit and API tests pass. 28 browser runs pass (14 journeys, laptop and 360 px phone). Both counts are from January 2, 2027. The court cases gave 17 of 17 again that day.
 - The website's two scenes are tested at every slider year and every family a visitor can pick. The three sliders of the home page are also tested together on a grid, not at every combination.
 - Lighthouse on a phone profile, on a busy machine: home page performance 99, 94 and 95; Virginia page 98; How it works 98. Accessibility, best practices and search 100 on all.
 - Home page: 257 KB in all before pictures, 305 KB with them.
 - `docker compose up --build` starts, answers its health check, opens the sample and prints an affidavit.
 - `npm audit`: no known problems.
+
+## Fixed on January 2, 2027
+
+We opened the official state pages for each rule ourselves that day (`src/engine/rules.ts`, `since`). Shares, the papers and the law list name them when they were used. Tests: `tests/unit/family-law.test.ts`.
+
+- **Virginia, a child adopted by a stepparent** lost the birth parent's land. For deaths from July 1, 1989 the child keeps it (Va. Code 64.2-102(1)). In South Carolina the child still takes nothing from that parent, and Shares, Proof, the person's panel and the affidavit now say why.
+- **Two owners with right of survivorship who divorced:** the one left took all. Now each has a separate share (S.C. Code 27-7-40(a)(vii), divorces from August 17, 2000; Va. Code 20-111, divorces from January 1, 1949). The file asks for the divorce order, because it can say something else.
+- **One joint owner deeds the whole share to the other:** the giver got the land back at the other's death. That is fixed, with S.C. Code 27-7-40(a)(v) and (vi) for deeds from August 17, 2000. We found no official page for Virginia, so that step asks for an attorney to confirm it.
+- **One joint owner sells to an outsider:** we found no official rule in either state. A later death stops the share and asks for an attorney's answer.
+- **A father proved after his death:** the file now names the time limit of each state and asks for the dates (Va. Code 64.2-102(4), S.C. Code 62-2-109(2)).
+- **Entries no family has** are questions now: a living person of 115 or more, a birth after the mother's death, a parent under 12, dates in the wrong order, the same child entered twice. A death that has not come yet passes nothing on.
+- The list of changes shows clock times in the workspace's zone.
 
 ## Fixed on January 1, 2027
 
@@ -53,6 +65,8 @@ A mark or a paper went on counting when the facts under it changed. Now:
 - **A deed with only a year or month** is placed in the middle of it. The point to check for it goes away only when the full date is added.
 - **Marks and papers from before January 1, 2027** held no record of what they were given for. They count for what the file said at the update. A mark on a point that was gone by then counts for nothing if the point comes back.
 - **What never opens a mark again:** a name, a place, a note or a scan, and a share that changes somewhere else. Three things rest on nothing that can be entered in another way: "left no will", "nobody has said whether they are alive" and a deed.
+- **Where the law was not clear to us, the share stops** and asks for an attorney's answer: a stepparent's adoption in Virginia with a death before July 1, 1989, a divorce between joint owners before the dates above or with a third owner, an annulled marriage between joint owners, and a joint owner's deed to an outsider.
+- **The date of an adoption is not asked for.** A file with an adoption by someone else has a point to check the order and its date, except where the date changes nothing.
 - **No attorney has checked the rules table.** We read the acts and opinions ourselves. For old versions we often read the law as a court quoted it, because the old codes are not online in full.
 - **Two states only.** South Carolina from May 14, 1945 and Virginia from March 29, 1923.
 - **Left out of the rules:** stepchildren in South Carolina, land that goes to the state, elective shares, creditors' claims, and Virginia's old rule for land a minor had from a parent. The last one stops the share and asks for an attorney's answer.

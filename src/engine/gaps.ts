@@ -3,7 +3,7 @@ import { exact, long, on } from "./dates.ts";
 import { add, cmp, type Frac, zero } from "./fraction.ts";
 import { noteKey } from "./kin.ts";
 import { stamp } from "./order.ts";
-import { dateMatters, deedDateMatters, moved, settle } from "./settle.ts";
+import { dateMatters, deedDateMatters, moved, settle, totals } from "./settle.ts";
 import type { Fact, File, Id, Settled } from "./types.ts";
 
 export type Backing = {
@@ -84,7 +84,8 @@ export function gaps(file: File, base: Settled, back: Backing): Gap[] {
   for (const n of base.notes) {
     // A mark on deeds of one day may be kept under another deed of that day.
     const key = noteKey(n), deeds = dayOrder.test(key) ? n.seen.split(" ").slice(1) : [], at = idle.findIndex((k) => (deeds.length ? dayOrder.test(k) && markedDeeds(k, back.accepted[k].seen).some((d) => deeds.includes(d)) : k === `note:${n.kind}:${n.about}`)), b = n.kind === "paternity" ? file.births.find((x) => x.id === n.about) : undefined;
-    out.push({ key, fact: key, title: n.text, get: n.get, share: b && b.paternity === "unknown" ? moved(base, settle({ ...file, births: file.births.map((x) => (x.id === b.id ? { ...x, paternity: "proved" } : x)) })) : zero, ...judge(key, n.seen, "check", at < 0 || back.accepted[key] ? undefined : idle.splice(at, 1)[0]) });
+    const twice = n.kind === "twice" ? totals(base).get(n.about) ?? zero : null;
+    out.push({ key, fact: key, title: n.text, get: n.get, share: twice ?? (b && b.paternity === "unknown" ? moved(base, settle({ ...file, births: file.births.map((x) => (x.id === b.id ? { ...x, paternity: "proved" } : x)) })) : zero), ...judge(key, n.seen, "check", at < 0 || back.accepted[key] ? undefined : idle.splice(at, 1)[0]) });
   }
   const order = { check: 0, missing: 0, accepted: 1, backed: 2 };
   return out.sort((a, b) => order[a.state] - order[b.state] || cmp(b.share, a.share) || a.title.localeCompare(b.title));

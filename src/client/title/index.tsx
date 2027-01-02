@@ -1,6 +1,6 @@
 "use client";
 import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
-import { long, percent, show, sources, versions } from "@/engine";
+import { long, percent, show, since, sources, versions } from "@/engine";
 import { answer, headline, needs, trail } from "@/product/answer";
 import { type Doc, nameOf } from "@/product/doc";
 import { type Print, printNames, prints } from "@/product/print/names";
@@ -17,7 +17,7 @@ import { useTitle } from "./save";
 
 const tabs = [["family", "Family"], ["shares", "Shares"], ["proof", "Proof"], ["land", "Land and deeds"], ["print", "Print"], ["ask", "Ask the family"], ["changes", "Changes"]] as const;
 export type Tab = (typeof tabs)[number][0];
-const moment = (at: string) => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+const moment = (at: string, zone: string) => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: zone });
 
 /** Checking every fact in a family of hundreds takes a second or two, so it waits for a pause in the changes. */
 function useCalm(d: Doc): Doc {
@@ -25,7 +25,7 @@ function useCalm(d: Doc): Doc {
   useEffect(() => { if (!big) return; const t = setTimeout(() => setHeld(d), 700); return () => clearTimeout(t); }, [d, big]);
   return big ? held : d;
 }
-export function TitleScreen({ title, link, messages, today, start, keep }: { title: Title; link: { url: string; until: string; opened: string | null } | null; messages: (Message & { day: string })[]; today: string; start: Tab; /** Why this person can't delete the file, or null. */ keep: string | null }) {
+export function TitleScreen({ title, link, messages, today, zone, start, keep }: { title: Title; link: { url: string; until: string; opened: string | null } | null; messages: (Message & { day: string })[]; today: string; /** The workspace's time zone. */ zone: string; start: Tab; /** Why this person can't delete the file, or null. */ keep: string | null }) {
   const f = useTitle(title), d = f.doc, [tab, setTab] = useState<Tab>(start), [at, setAt] = useState<string | null>(null), [changes, setChanges] = useState<Change[] | "failed" | null>(null), [read, setRead] = useState(false);
   const slow = useCalm(d), a = useMemo(() => answer(slow, today), [slow, today]), tint = useMemo(() => branches(slow), [slow]);
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, "", `?tab=${t}`); };
@@ -54,7 +54,7 @@ export function TitleScreen({ title, link, messages, today, start, keep }: { tit
           <section className="panel"><h2>A private page for the family</h2><p>It lists the papers and dates you still need, in plain words, with a box to write back. It never shows shares, notes, scans or other people&apos;s files.</p><ShareLink kind="title" id={title.id} link={link} /><p className="small soft">Anyone with the link can open it, so send it only to the family.</p></section>
           <section className="panel"><h2>Messages from the family</h2>{messages.length === 0 && <p>None yet.</p>}<ul className="changes">{messages.map((m) => <li key={m.id}><p className="said">{m.text}</p><small className="soft">{long(m.day)}</small></li>)}</ul>{fresh > 0 && <button type="button" className="quiet" onClick={async () => { await send(`/api/titles/${title.id}/read`); setRead(true); }}>Mark as read</button>}</section>
         </div>
-        {tab === "changes" && <div className="column"><p>Every change to this file. {title.closed ? "This file is closed. Open it again to undo one." : "\u201cUndo\u201d at the top takes back the newest one, then the one before it."}</p>{changes === "failed" && <p role="alert">The list did not load. Open this tab again to try once more.</p>}<ul className="changes">{Array.isArray(changes) && changes.map((h) => <li key={h.id}><p className="said">{h.made_by && "Undone: "}{h.what}</p><small className="soft">{h.user_name}, {moment(h.created_at)}{h.made_by && h.made_at && `. The change was made by ${h.made_by}, ${moment(h.made_at)}`}</small></li>)}</ul>{changes?.length === 0 && <p>No changes yet.</p>}
+        {tab === "changes" && <div className="column"><p>Every change to this file. {title.closed ? "This file is closed. Open it again to undo one." : "\u201cUndo\u201d at the top takes back the newest one, then the one before it."}</p>{changes === "failed" && <p role="alert">The list did not load. Open this tab again to try once more.</p>}<ul className="changes">{Array.isArray(changes) && changes.map((h) => <li key={h.id}><p className="said">{h.made_by && "Undone: "}{h.what}</p><small className="soft">{h.user_name}, {moment(h.created_at, zone)}{h.made_by && h.made_at && `. The change was made by ${h.made_by}, ${moment(h.made_at, zone)}`}</small></li>)}</ul>{changes?.length === 0 && <p>No changes yet.</p>}
           <section className="panel"><h2>Finished with this file?</h2><p>Close it to move it off your list. Nothing is lost, and it no longer counts toward your plan.</p><div className="row"><Do path={`/api/titles/${title.id}`} method="PATCH" body={{ closed: !title.closed }} then="/app">{title.closed ? "Open it again" : "Close this file"}</Do>{!keep && <Do path={`/api/titles/${title.id}`} method="DELETE" confirm={`Delete ${d.name}, with the family and its scans? This can't be undone.`} then="/app">Delete</Do>}</div>{keep && <p>{keep}</p>}</section></div>}
       </div>
     </>
@@ -62,7 +62,7 @@ export function TitleScreen({ title, link, messages, today, start, keep }: { tit
 }
 
 function Shares({ d, a, pick }: Part) {
-  const used = versions.filter((v) => a.s.steps.some((s) => s.rule === v.id));
+  const used = versions.filter((v) => a.s.steps.some((s) => s.rule === v.id)), extra = since.filter((c) => a.s.steps.some((s) => s.cites.includes(c)));
   return (
     <div className="shares">
       <section aria-labelledby="now"><h2 id="now">Who holds the land now</h2>
@@ -76,7 +76,7 @@ function Shares({ d, a, pick }: Part) {
       <section aria-labelledby="down"><h2 id="down">How it came down</h2>
         <ol className="deaths">{a.s.steps.map((s, i) => <li key={i}><p className="when">{long(s.date)}</p><div><h3>{s.kind === "deed" ? `${nameOf(d, s.person)} deeded ${show(s.held)}` : `${nameOf(d, s.person)} died holding ${show(s.held)}`}</h3><p>{(s.rule ? s.words.slice(1) : s.words).join(" ")}</p>{s.takers.length > 0 && <p className="small">{s.takers.map((t) => `${nameOf(d, t.person)} ${show(t.share)}`).join(", ")}</p>}{s.rule && <p className="small soft">{s.words[0]}</p>}</div></li>)}</ol>
         {!a.s.steps.length && <p>Nobody on the last deed has died yet, so nothing has moved.</p>}
-        {used.length > 0 && <details><summary>The law used, with links to the text</summary><ul className="law">{used.map((v) => <li key={v.id}><p><b>{v.name}</b>, for deaths from {long(v.from)}{v.to ? ` to ${long(v.to)}` : " on"}. {v.short}</p><ul className="dots small">{v.cites.map((c) => <li key={c}><a href={sources[c].url} target="_blank" rel="noreferrer">{sources[c].name}</a></li>)}</ul></li>)}</ul><p className="small soft">We read these on December 30 and 31, 2026.</p></details>}
+        {used.length > 0 && <details><summary>The law used, with links to the text</summary><ul className="law">{used.map((v) => <li key={v.id}><p><b>{v.name}</b>, for deaths from {long(v.from)}{v.to ? ` to ${long(v.to)}` : " on"}. {v.short}</p><ul className="dots small">{v.cites.map((c) => <li key={c}><a href={sources[c].url} target="_blank" rel="noreferrer">{sources[c].name}</a></li>)}</ul></li>)}</ul><p className="small soft">We read these on December 30 and 31, 2026.</p>{extra.length > 0 && <><p className="small">For this family also, read on January 2, 2027:</p><ul className="dots small">{extra.map((c) => <li key={c}><a href={sources[c].url} target="_blank" rel="noreferrer">{sources[c].name}</a></li>)}</ul></>}</details>}
       </section>
     </div>
   );

@@ -1,7 +1,7 @@
 /** Who is alive, who is whose child, and how one share divides down a family. All for one death, under one version of the law. */
-import { day, exact, iso, long, middle, on } from "./dates.ts";
+import { day, exact, iso, long, middle, on, range } from "./dates.ts";
 import { add, type Frac, frac, mul, zero } from "./fraction.ts";
-import { outlive, type Version } from "./rules.ts";
+import { firstDay, outlive, type SourceId, type Version } from "./rules.ts";
 import type { Birth, Fact, File, Id, Marriage, Note, Person, Taker } from "./types.ts";
 
 /** The rules can't finish this death. `need` says what a person must add or decide. */
@@ -14,6 +14,7 @@ export type Mode = "stirpes" | "nearest" | "first";
 export const noteKey = (n: Pick<Note, "kind" | "about" | "other">) => `note:${n.kind}:${(n.kind === "blood" ? [n.about, n.other!].sort() : n.other ? [n.about, n.other] : [n.about]).join(":")}`;
 /** The chosen day for each death that is only known by its month or year. */
 export type Dates = Map<Id, number>;
+export const joined = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 export const dayOf = (p: Person, dates?: Dates) => (p.died ? dates?.get(p.id) ?? middle(p.died) : null);
 
 /** Births by parent and by child, each pair once, made the first time a list is used. */
@@ -29,6 +30,8 @@ export class Kin {
   used = new Set<Fact>(); notes: Note[] = [];
   /** Set for the second try, when the five-day rule would leave the land to the state. */
   noWait = false;
+  /** Why a child does or does not count, for the words of this death, and where that is written. */
+  why = new Set<string>(); cites = new Set<SourceId>();
   constructor(file: File, dead: Person, at: number, version: Version, people: Map<Id, Person>, dates?: Dates) { this.file = file; this.dead = dead; this.at = at; this.version = version; this.people = people; this.dates = dates; }
   name = (id: Id) => this.people.get(id)?.name ?? "someone";
   /** `seen`: what the point rests on. A mark stops counting when it changes. Names are left out, so a corrected name changes nothing. */
@@ -53,21 +56,46 @@ export class Kin {
   /** Does the law of that day treat this as a parent and child? */
   counts(b: Birth): boolean {
     const sc = this.version.state === "SC", child = this.name(b.child), parent = this.people.get(b.parent)!;
-    const own = indexOf(this.file.births).all.get(b.child) ?? [], away = own.find((x) => x.how === "adopted" && x.parent !== b.parent);
+    const own = indexOf(this.file.births).all.get(b.child) ?? [], away = own.filter((x) => x.how === "adopted" && x.parent !== b.parent);
     if (b.how === "adopted") {
       if (iso(this.at) < (sc ? "1987-07-01" : "1942-07-01")) this.note("adoption", b.child, `${child} was adopted, and the law on the day ${this.dead.name} died had its own rule for adopted children. We count ${child} as a child of ${parent.name}.`, "Get the adoption decree, and have an attorney check the rule for its date.", `${this.version.state} ${this.dead.died} ${own.filter((x) => x.how === "adopted").map((x) => x.parent).sort().join(" ")}`, this.dead.id);
       return true;
     }
-    if (away && !this.file.marriages.some((m) => (m.a === b.parent && m.b === away.parent) || (m.b === b.parent && m.a === away.parent)) && !own.some((x) => x.parent === b.parent && x.how === "adopted")) {
-      if (sc && iso(this.at) < "1987-07-01") throw new Stuck(`${child} was adopted by ${this.name(away.parent)}. We have not found South Carolina's rule for this date on what an adopted child takes from the family of birth.`, `Record an attorney's answer for ${this.dead.name}.`);
-      return false;
-    }
+    if (away.length && !own.some((x) => x.parent === b.parent && x.how === "adopted") && !away.some((x) => this.wed(b.parent, x.parent).length) && !this.keeps(b, own, away)) return false;
     if (b.how === "unmarried" && parent.sex !== "f") {
       const last = sc ? "1977-04-26" : "1978-06-30";
       if (iso(this.at) <= last) { this.note("paternity", b.id, `${child}'s parents were not married. For deaths up to ${long(last)}, ${sc ? "South Carolina" : "Virginia"} let such a child inherit through the mother only.`, `Check whether ${parent.name} and ${child}'s mother ever married, even after the birth.`, `${this.version.state} law`); return false; }
-      if (b.paternity !== "proved") { if (b.paternity === "unknown") this.note("paternity", b.id, `${child}'s parents were not married, and nothing yet proves ${parent.name} is the father. ${child} is left out until it is proved.`, sc ? "Look for a marriage ceremony, even a void one, or a court finding of paternity begun in time." : "Look for a marriage ceremony, even a void one, or clear and convincing proof of paternity.", `${this.version.state} proof`); return false; }
+      if (b.paternity !== "proved") { if (b.paternity === "unknown") this.note("paternity", b.id, `${child}'s parents were not married, and nothing yet proves ${parent.name} is the father. ${child} is left out until it is proved.`, sc ? "Look for a marriage ceremony, even a void one, or a court finding of paternity begun in time." : "Look for a marriage ceremony, even a void one, or clear and convincing proof of paternity. Virginia also asks for an affidavit and a court case within one year of the father's death, unless there is a birth record he gave the facts for, his own sworn statement or an earlier judgment.", `${this.version.state} proof`); return false; }
+      if (parent.life === "dead" && (!parent.died || dayOf(parent, this.dates)! <= this.at) && (!sc || iso(this.at) >= "1987-07-01")) this.note("claim", b.child, sc
+        ? `${child}'s parents were not married, and ${parent.name} is marked as proved to be the father. South Carolina asks that the court case to prove it began before ${parent.name} died or soon after. Today that is within eight months, or within six months after the court named someone to settle the estate.`
+        : `${child}'s parents were not married, and ${parent.name} is marked as proved to be the father. Virginia asks for an affidavit at the court clerk and a court case, both within one year of ${parent.name}'s death.`,
+        sc ? "Check the date the case began. The limit does not matter if the parents went through a marriage ceremony, even a void one. If the case began late, ask an attorney."
+          : `Check both dates. The limit does not apply if ${parent.name} gave the facts for the birth record, admitted it in court or in writing under oath, or a court had already decided it. If the year had passed, ask an attorney.`, `${this.version.state} ${parent.died}`, b.parent);
     }
     return true;
+  }
+  private wed = (a: Id, b: Id) => this.file.marriages.filter((m) => m.end !== "annulled" && ((m.a === a && m.b === b) || (m.a === b && m.b === a)));
+  /** A child adopted by someone else: is the tie to this parent of birth still there? */
+  private keeps(b: Birth, own: Birth[], away: Birth[]): boolean {
+    const sc = this.version.state === "SC", child = this.name(b.child), parent = this.name(b.parent), others = own.filter((x) => x.how !== "adopted" && x.parent !== b.parent), by = joined(away.map((x) => this.name(x.parent)));
+    // One who married the other parent of birth, such as a stepfather.
+    const step = away.flatMap((x) => others.flatMap((o) => this.wed(o.parent, x.parent).map((m) => ({ m, of: o.parent })))), seen = `${this.version.state} ${away.map((x) => x.parent).sort().join(" ")} ${step.map((x) => `${x.of} ${x.m.from}`).sort().join(" ")}`.trim();
+    const order = `Get the final adoption order and check its date. If ${this.dead.name} died before that date, ${child} may still count: ask an attorney and record the answer.`;
+    if (step.length && step.every((x) => x.m.from && range(x.m.from).lo > this.at)) {
+      this.why.add(`${child} was adopted by ${by}, but only after ${this.dead.name} died, so ${child} still counts as ${parent}'s child here.`);
+      this.note("adopted", b.child, `${child} was adopted by ${by}. ${this.name(step[0].of)} married ${by} after ${this.dead.name} died, so we take it that the adoption came later and count ${child} as ${parent}'s child.`, "Get the final adoption order and check its date.", `${seen} later`, b.parent);
+      return true;
+    }
+    if (sc && iso(this.at) < "1987-07-01") throw new Stuck(`${child} was adopted by ${by}. We have not found South Carolina's rule for this date on what an adopted child takes from the family of birth.`, `Record an attorney's answer for ${this.dead.name}.`);
+    if (!sc && step.length) {
+      if (iso(this.at) < firstDay.adoptedVA) throw new Stuck(`${child} was adopted by ${by}, who married ${child}'s other parent. We have not read Virginia's rule for a death before ${long(firstDay.adoptedVA)} on what such a child takes from ${parent}.`, `Record an attorney's answer for ${this.dead.name}.`);
+      this.why.add(`${child} was adopted by ${by}, the husband or wife of ${child}'s other parent. In Virginia that leaves the tie to ${parent} as it was, so ${child} still counts.`); this.cites.add("va102").add("va1994");
+      return true;
+    }
+    if (!sc && away.length === 1 && !others.length) throw new Stuck(`${child} was adopted by ${by}. If ${by} was the husband or wife of ${child}'s other parent, ${child} still takes through ${parent} in Virginia. If not, ${child} does not.`, `Add ${child}'s other parent, and the marriage to ${by} if there was one.`);
+    this.why.add(`${child} was adopted by ${by}, so in ${sc ? "South Carolina" : "Virginia"} ${child} no longer counts as ${parent}'s child.`); if (!sc) this.cites.add("va102");
+    this.note("adopted", b.child, `${child} was adopted by ${by}. In ${sc ? "South Carolina" : "Virginia"} that ends the tie to ${parent}, so ${child} takes nothing through ${parent}.${sc ? "" : ` It would stay if ${by} had married ${child}'s other parent, and no such marriage is entered.`}`, order, seen, b.parent);
+    return false;
   }
   births = (parent: Id) => indexOf(this.file.births).down.get(parent) ?? [];
   /** Born too late to count. A child already on the way counts when born within ten months. */
