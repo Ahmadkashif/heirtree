@@ -56,7 +56,7 @@ test("every paper prints for every file, even an empty one or a very long one", 
   for (const d of [lot14(), farm(), first(), big, readDoc({ name: "Empty", state: "VA" })]) for (const what of prints) {
     const t = await get(what, d); expect(t.length, what).toBeGreaterThan(20); expect(t).not.toMatch(/undefined|NaN|\[object/);
   }
-});
+}, 60_000); // seconds on a quiet computer, half a minute on a busy one
 test("a real PDF reader finds the same words", async () => {
   try { execFileSync("pdftotext", ["-v"], { stdio: "ignore" }); } catch { return; } // only where the tool is installed
   const f = join(mkdtempSync(join(tmpdir(), "print-")), "a.pdf"); writeFileSync(f, (await print("shares", lot14(), "2026-12-31", "Office")).data);

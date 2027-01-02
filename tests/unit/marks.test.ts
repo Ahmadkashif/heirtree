@@ -20,6 +20,9 @@ const lover = () => sc("1990-05-05").kids(["owner"], ["a"]).kids(["owner"], ["b"
 const sister = () => sc("1995-05-05").p("mum", "1950", { sex: "f" }).p("dad", "1951", { sex: "m" }).kids(["mum", "dad"], ["owner"]).kids(["mum"], ["sis"]).file;
 const cousins = () => sc("1995-05-05").p("mum", "1950", { sex: "f" }).p("dad", "1951").p("gran", "1940").kids(["mum", "dad"], ["owner"]).kids(["gran"], ["mum", "aunt"]).file;
 const halves = () => sc("1960-05-05").p("mum", "1950", { sex: "f" }).p("dad", "1951").p("dad2", "1951").kids(["mum", "dad"], ["owner"]).kids(["mum", "dad2"], ["hal"]).file;
+const steps = () => sc("2010-05-05").p("w", "", { sex: "f" }).p("dan", "", { sex: "m" }).kids(["owner", "w"], ["a", "b"]).kids(["dan"], ["a"], { how: "adopted" }).file;
+const joint = () => ({ ...sc("2012-08-09").p("w", "", { sex: "f" }).wed("owner", "w", { end: "divorce", to: "2005-04-02" }).kids(["owner"], ["a"]).file, owners: [{ person: "owner", share: "1/2" }, { person: "w", share: "1/2" }], held: "survivorship" }) as File;
+const twins = () => { const f = sc("1990-05-05").kids(["owner"], ["a", "b"]).file; return { ...f, people: f.people.map((p) => (p.id === "b" ? { ...p, name: "A" } : p)) }; };
 type Change = (f: File) => File;
 /** Everything a mark can be given for, what makes it lapse, and what must not. A new name must never do it: that is tried for all. */
 const cases: [what: string, key: string, file: File, lapses: Record<string, Change>, stays: Record<string, Change>][] = [
@@ -34,6 +37,11 @@ const cases: [what: string, key: string, file: File, lapses: Record<string, Chan
   ["one side", "note:side:owner", cousins(), { "another parent": both((f) => ({ ...f, people: [...f.people, { ...f.people[2], id: "dad9" }] }), birth("owner<dad", { parent: "dad9" })) }, { "day of death": person("owner", { died: "1996" }) }],
   ["half brothers only", "note:clause4:owner", halves(), {}, { "day of death under the same law": person("owner", { died: "1961-05-05" }) }],
   ["under 18", "note:minor:a", sc("2020-05-05").p("a", "", { born: "2015-01-01" }).kids(["owner"], ["a"]).file, { "day of birth": person("a", { born: "2016-01-01" }) }, { "day of death": person("owner", { died: "2020-05-06" }) }],
+  ["adopted by someone else", "note:adopted:a:owner", steps(), { "one more who adopted": (f) => ({ ...f, people: [...f.people, { ...f.people[0], id: "z", life: "living", died: "" }], births: [...f.births, { id: "n", child: "a", parent: "z", how: "adopted", paternity: "unknown" }] }) }, { "day of death": person("owner", { died: "2012-05-05" }) }],
+  ["proof of a father", "note:claim:b:owner", birth("b<owner", { paternity: "proved" })(lover()), { "day of death": person("owner", { died: "1991-05-05" }), "state": state("VA") }, { "the other child": person("a", { born: "1980" }) }],
+  ["a divorce between two owners", "note:severed:owner:w", joint(), { "day of the order": wed("owner+w", { to: "2006" }) }, { "day of death": person("owner", { died: "2013" }) }],
+  ["entered twice", "note:twice:b:a", twins(), { "a day of birth": person("a", { born: "1980" }) }, { "day of death": person("owner", { died: "1991-05-05" }) }],
+  ["a date no one has", "note:odd:a", person("a", { born: "1850" })(wife()), { "another such date": person("a", { born: "1851" }) }, { "day of death": person("owner", { died: "1971-05-05" }) }],
   ["day of death", "death:owner", wife(), { "the date": person("owner", { died: "1971" }) }, { "the widow": person("w", { life: "dead", died: "1999" }) }],
   ["children and marriages", "family:owner", wife(), { "one more child": (f) => ({ ...f, people: [...f.people, { ...f.people[2], id: "c" }], births: [...f.births, { ...f.births[0], id: "c", child: "c" }] }), "one marriage less": (f) => ({ ...f, marriages: [] }) }, { "day of death": person("owner", { died: "1971" }), "the same child entered again": (f) => ({ ...f, births: f.births.map((b) => ({ ...b, id: "again" })) }) }],
   ["marriage", "marriage:owner+w", wife(), { "its date": wed("owner+w", { from: "1951" }) }, { "day of death": person("owner", { died: "1971" }) }],

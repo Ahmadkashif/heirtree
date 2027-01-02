@@ -209,6 +209,22 @@ test("a changed date opens a mark and a paper again, Undo brings them back, and 
   await tab(page, "Changes"); await expect(page.getByText('Confirmed that "Obituary, Dale Reed" shows 1 fact as entered now')).toBeVisible();
 });
 
+test.describe("a browser in another time zone", () => {
+  test.use({ timezoneId: "Asia/Tokyo" });
+  test("the list of changes shows the workspace's time", async ({ page }) => {
+    await signUp(page, "Zoe", "Zone Title"); await addFile(page, "Lot 7, Ridge Road", "SC", "Amos Reed", "5/4/1979");
+    const ask = (path: string, method: string, body: object) => page.evaluate(([p, m, b]) => fetch(p, { method: m, headers: { "content-type": "application/json" }, body: b }).then((r) => r.status), [path, method, JSON.stringify(body)]);
+    expect(await ask("/api/workspace/zone", "PUT", { zone: "America/Denver" })).toBe(200);
+    // Once a file was closed, the list also says when an undone change was made.
+    for (const closed of [true, false]) expect(await ask(`/api/titles/${new URL(page.url()).pathname.split("/").pop()}`, "PATCH", { closed })).toBe(200);
+    await page.reload(); await open(page, "Amos Reed"); await fill(page, "Died", "5/5/1979"); await saved(page); await page.getByRole("button", { name: "Undo" }).click(); await saved(page);
+    const list = page.waitForResponse(/\/api\/titles\/[^/]+\/changes$/); await tab(page, "Changes");
+    const { changes } = await (await list).json() as { changes: { created_at: string; made_at: string | null }[] }, undone = changes.find((c) => c.made_at)!;
+    const there = (at: string) => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Denver" });
+    await expect(page.locator(".changes li", { hasText: "Undone: " }).locator("small")).toHaveText(`Zoe, ${there(undone.created_at)}. The change was made by Zoe, ${there(undone.made_at!)}`);
+  });
+});
+
 test("a family comes in from a family tree file and from a typed list", async ({ page }) => {
   await signUp(page, "Bringer");
   await addFile(page, "Lot 2, Hill Road", "VA", "Ada Moss", "2001");
@@ -226,6 +242,45 @@ test("a family comes in from a family tree file and from a typed list", async ({
   await page.getByRole("button", { name: "Add to this file" }).click();
   await head(page, "Lot 2: 3 heirs");
   await saved(page);
+});
+
+test("a stepfather's adoption, a divorce between two owners and a child entered twice: each says what it does", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signUp(page, "Hana", "Step Title");
+  await addFile(page, "Lot 8, Sample Creek Road", "VA", "Sample Ward", "3/10/2005");
+  await open(page, "Sample Ward");
+  await page.getByLabel("Will", { exact: true }).selectOption({ label: "No will found" });
+  await add(page, "Add a husband or wife", "Sample Beth");
+  await page.getByLabel("How it ended").selectOption({ label: "Divorced" }); await fill(page, "Date of the order", "5/1/1985");
+  await add(page, "Add a child", "Sample Ann"); await add(page, "Add a child", "Sample Cole");
+  await open(page, "Sample Beth"); await add(page, "Add a husband or wife", "Sample Dan");
+  await open(page, "Sample Cole"); await page.getByRole("button", { name: "Add a parent" }).click();
+  const form = page.getByRole("form", { name: "Add a parent" }); await form.getByLabel("Who?").selectOption({ label: "Sample Dan" }); await form.getByRole("button", { name: "Add" }).click();
+  await page.getByLabel("How Sample Dan is a parent").selectOption({ label: "Adopted" }); await saved(page);
+  await expect(page.locator(".tree").getByRole("button", { name: /^Sample Cole/ }).first()).toContainText("1/2");
+  await tab(page, "Shares"); await expect(page.getByText("In Virginia that leaves the tie to Sample Ward as it was")).toBeVisible();
+  await page.getByText("The law used, with links to the text").click(); await expect(page.getByRole("link", { name: /^Va\. Code 64\.2-102/ })).toBeVisible(); await checkPage(page);
+
+  // The same family on land in South Carolina.
+  await tab(page, "Land and deeds"); await page.getByLabel("State", { exact: true }).selectOption({ label: "South Carolina" });
+  await tab(page, "Shares"); await expect(page.getByText("in South Carolina Sample Cole no longer counts as Sample Ward's child").first()).toBeVisible();
+  await tab(page, "Proof"); const tie = page.locator(".fact.check", { hasText: "Sample Cole was adopted by Sample Dan" }); await expect(tie).toContainText("Get the final adoption order and check its date"); await checkPage(page);
+  await page.getByRole("tab", { name: "Family", exact: true }).click(); await page.locator(".tree").getByRole("button", { name: /^Sample Cole/ }).first().click(); await expect(page.locator(".person-panel")).toContainText("takes nothing through Sample Ward"); await checkPage(page);
+  await saved(page); await tab(page, "Print");
+  expect((await words((await print(page, "Affidavit of heirship, draft")).data)).replace(/\s+/g, " ")).toContain("later adopted by Sample Dan");
+
+  // Ward and Beth on one deed with right of survivorship, divorced before he died.
+  await tab(page, "Land and deeds"); await page.getByLabel("Add an owner").selectOption({ label: "Sample Beth" }); await page.getByRole("button", { name: "Add", exact: true }).click();
+  await fill(page, "Share of Sample Ward", "1/2"); await page.getByLabel("How they held it").selectOption({ label: "With right of survivorship" });
+  await expect(page.getByText("1/2 of the land is not settled")).toBeVisible(); // South Carolina, divorced in 1985: before the rule we read
+  await tab(page, "Shares"); await expect(page.getByText("We have only read South Carolina's rule on divorce").first()).toBeVisible(); await checkPage(page);
+  await tab(page, "Land and deeds"); await page.getByLabel("State", { exact: true }).selectOption({ label: "Virginia" });
+  await expect(page.getByText("is not settled")).toHaveCount(0);
+  await tab(page, "Proof"); await expect(page.locator(".fact.check", { hasText: "In Virginia the divorce ends that right" })).toBeVisible(); await checkPage(page);
+
+  await page.getByRole("tab", { name: "Family", exact: true }).click(); await open(page, "Sample Ward"); await add(page, "Add a child", "Sample Ann"); await fill(page, "Died", "3/10/2061");
+  await expect(page.getByText("has not come yet").first()).toBeVisible(); await checkPage(page);
+  await fill(page, "Died", "3/10/2005"); await tab(page, "Proof"); await expect(page.locator(".fact.check", { hasText: "Sample Ann is entered twice as a child of Sample Ward" })).toBeVisible(); await checkPage(page); await saved(page);
 });
 
 test("a will stops a share until a named person decides", async ({ page }) => {

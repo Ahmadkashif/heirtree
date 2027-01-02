@@ -1,4 +1,4 @@
-/** Which law governs a death, by its date. Each version says where it was read. The sources were opened on December 30 and 31, 2026. */
+/** Which law governs a death, by its date. Each version says where it was read. The sources were opened on December 30 and 31, 2026, and those in `since` on January 2, 2027. */
 import { day, iso, long } from "./dates.ts";
 import type { State } from "./types.ts";
 
@@ -24,8 +24,17 @@ export const sources = {
   mcfadden: { name: "McFadden v. McNorton, 193 Va. 455 (1952), quoting Va. Code 1950 section 64-1", url: "https://static.case.law/va/193/" },
   newton: { name: "Newton v. Newton, 199 Va. 785 (1958), on Va. Code 1950 section 64-27", url: "https://static.case.law/va/199/" },
   shannon: { name: "Shannon v. Hall, 235 Va. 360 (1988), on a 1976 death", url: "https://static.case.law/va/235/" },
+  va102: { name: "Va. Code 64.2-102, on adopted children and children of unmarried parents", url: "https://law.lis.virginia.gov/vacode/title64.2/chapter1/section64.2-102/" },
+  va1994: { name: "Va. Acts 1994, chapter 919, with the older text of the same section", url: "https://lis.virginia.gov/cgi-bin/legp604.exe?941+ful+CHAP0919" },
+  va111: { name: "Va. Code 20-111, on divorce and the right of survivorship", url: "https://law.lis.virginia.gov/vacode/title20/chapter6/section20-111/" },
+  sc2740: { name: "S.C. Code 27-7-40, on the right of survivorship", url: "https://www.scstatehouse.gov/code/t27c007.php" },
+  sc2000: { name: "S.C. Act 398 of 2000, in force from August 17, 2000", url: "https://www.scstatehouse.gov/sess113_1999-2000/bills/1291.htm" },
 } satisfies Record<string, Source>;
 export type SourceId = keyof typeof sources;
+/** Sources for one family or one deed, not for every death under a version. Read on January 2, 2027. */
+export const since: SourceId[] = ["va102", "va1994", "va111", "sc2740", "sc2000"];
+/** The first day of each special rule whose words we have read. Virginia's 1994 act prints the text of 1989. The words of Va. Code 20-111 last changed in 1948. */
+export const firstDay = { adoptedVA: "1989-07-01", divorce: { SC: "2000-08-17", VA: "1949-01-01" }, deed: "2000-08-17" };
 
 export type Version = { id: string; state: State; from: string; to: string | null; name: string; cites: SourceId[]; short: string };
 export const versions: Version[] = [
